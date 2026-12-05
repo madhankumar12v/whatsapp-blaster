@@ -32,6 +32,7 @@ class WhatsAppBlasterApp:
         self.campaign_queue = queue.Queue()
         self.last_statuses = {}
         self.last_attachment_path = None
+        self.contacts_dirty = False
         self._configure_window()
         self._configure_styles()
         self.create_ui()
@@ -216,15 +217,23 @@ class WhatsAppBlasterApp:
         audience = self._panel(workspace, 15)
         audience.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         audience.columnconfigure(0, weight=1)
-        audience.rowconfigure(3, weight=1)
+        audience.rowconfigure(4, weight=1)
 
         audience_head = tk.Frame(audience, bg=self.PANEL)
         audience_head.grid(row=0, column=0, sticky="ew")
         audience_head.columnconfigure(0, weight=1)
         tk.Label(audience_head, text="Audience", bg=self.PANEL, fg=self.TEXT,
                  font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
-        self._button(audience_head, "＋ Import contacts", self.upload_contacts,
-                     primary=True, compact=True).grid(row=0, column=1, sticky="e")
+        audience_actions = tk.Frame(audience_head, bg=self.PANEL)
+        audience_actions.grid(row=0, column=1, sticky="e")
+        self._button(audience_actions, "＋ Add", self.add_contact,
+                     compact=True).pack(side="left", padx=(0, 5))
+        self._button(audience_actions, "Edit", self.edit_contact,
+                     compact=True).pack(side="left", padx=(0, 5))
+        self._button(audience_actions, "Delete", self.delete_contact,
+                     compact=True).pack(side="left", padx=(0, 5))
+        self._button(audience_actions, "Import", self.upload_contacts,
+                     primary=True, compact=True).pack(side="left")
 
         self.contact_file_label = tk.Label(
             audience, text="No contact file selected", bg=self.PANEL, fg=self.MUTED,
@@ -247,8 +256,20 @@ class WhatsAppBlasterApp:
         tk.Label(search_row, text="Search name / phone", bg=self.PANEL, fg=self.MUTED,
                  font=("Segoe UI", 8)).grid(row=0, column=1, sticky="e")
 
+        contact_tools = tk.Frame(audience, bg=self.PANEL)
+        contact_tools.grid(row=3, column=0, sticky="ew", pady=(0, 7))
+        contact_tools.columnconfigure(0, weight=1)
+        self.contact_count_label = tk.Label(
+            contact_tools, text="0 contacts", bg=self.PANEL, fg=self.MUTED,
+            font=("Segoe UI", 8))
+        self.contact_count_label.grid(row=0, column=0, sticky="w")
+        self.save_contacts_button = self._button(
+            contact_tools, "Save changes", self.save_contacts, compact=True)
+        self.save_contacts_button.grid(row=0, column=1, sticky="e")
+        self.save_contacts_button.config(state="disabled")
+
         table_wrap = tk.Frame(audience, bg=self.PANEL)
-        table_wrap.grid(row=3, column=0, sticky="nsew")
+        table_wrap.grid(row=4, column=0, sticky="nsew")
         table_wrap.rowconfigure(0, weight=1)
         table_wrap.columnconfigure(0, weight=1)
         self.tree = ttk.Treeview(
@@ -340,19 +361,30 @@ class WhatsAppBlasterApp:
         )
         self.progress.grid(row=1, column=0, sticky="ew", pady=(10, 9))
 
+        monitor_stats = tk.Frame(monitor, bg=self.PANEL)
+        monitor_stats.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        for col in range(4):
+            monitor_stats.columnconfigure(col, weight=1)
+        self.monitor_sent = self._monitor_metric(monitor_stats, "SENT", "0", 0, "#15803D")
+        self.monitor_partial = self._monitor_metric(monitor_stats, "PARTIAL", "0", 1, "#B45309")
+        self.monitor_failed = self._monitor_metric(monitor_stats, "FAILED", "0", 2, "#DC2626")
+        self.monitor_skipped = self._monitor_metric(monitor_stats, "SKIPPED", "0", 3, "#64748B")
+
         log_header = tk.Frame(monitor, bg=self.PANEL)
-        log_header.grid(row=2, column=0, sticky="ew", pady=(0, 5))
+        log_header.grid(row=3, column=0, sticky="ew", pady=(0, 5))
         tk.Label(log_header, text="ACTIVITY LOG", bg=self.PANEL, fg=self.MUTED,
                  font=("Segoe UI", 8, "bold")).pack(side="left")
         tk.Label(log_header, text="Campaign events and report location",
                  bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 8)).pack(side="right")
+        self._button(log_header, "Clear log", self.clear_log,
+                     compact=True).pack(side="right", padx=(0, 10))
         self.log_box = tk.Text(
             monitor, height=5, wrap="word", state="disabled",
             bg="#F8FAFC", fg="#334155", relief="flat", bd=0,
             font=("Consolas", 9), padx=10, pady=8,
             highlightthickness=1, highlightbackground=self.BORDER
         )
-        self.log_box.grid(row=3, column=0, sticky="ew")
+        self.log_box.grid(row=4, column=0, sticky="ew")
         self.log_box.tag_configure("success", foreground="#15803D")
         self.log_box.tag_configure("warning", foreground="#B45309")
         self.log_box.tag_configure("error", foreground="#DC2626")
@@ -397,12 +429,179 @@ class WhatsAppBlasterApp:
             "#DC2626" if color == "#B91C1C" else "#D97706")
         self.connection_dot.config(fg=dot_color)
 
+    def _monitor_metric(self, parent, label, value, column, color):
+        cell = tk.Frame(parent, bg="#F8FAFC", padx=10, pady=7)
+        cell.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 6, 0))
+        tk.Label(cell, text=label, bg="#F8FAFC", fg=self.MUTED,
+                 font=("Segoe UI", 7, "bold")).pack(anchor="w")
+        number = tk.Label(cell, text=value, bg="#F8FAFC", fg=color,
+                          font=("Segoe UI", 14, "bold"))
+        number.pack(anchor="w", pady=(2, 0))
+        return number
+
+    def clear_log(self):
+        self.log_box.configure(state="normal")
+        self.log_box.delete("1.0", tk.END)
+        self.log_box.configure(state="disabled")
+        self.log("Activity log cleared.")
+
+    def _update_monitor_counts(self, counts=None):
+        counts = counts or {}
+        self.monitor_sent.config(text=str(counts.get("Success", 0)))
+        self.monitor_partial.config(text=str(counts.get("Partial", 0)))
+        self.monitor_failed.config(text=str(counts.get("Failed", 0)))
+        self.monitor_skipped.config(text=str(counts.get("Skipped", 0)))
+
+    def _mark_contacts_changed(self):
+        self.contacts_dirty = True
+        self.save_contacts_button.config(state="normal")
+        self.contact_file_label.config(
+            text=(os.path.basename(self.file_path) if self.file_path else "New contact list")
+                 + " · unsaved changes", fg="#B45309")
+
+    def _contact_dialog(self, title, initial=None):
+        initial = initial or {"Name": "", "Phone": "", "OptIn": "No"}
+        dialog = tk.Toplevel(self.root)
+        dialog.title(title)
+        dialog.configure(bg=self.PANEL)
+        dialog.resizable(False, False)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.geometry("390x270")
+        dialog.columnconfigure(0, weight=1)
+
+        tk.Label(dialog, text=title, bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 14, "bold")).grid(
+                     row=0, column=0, sticky="w", padx=20, pady=(18, 14))
+        fields = {}
+        for row_num, field in enumerate(("Name", "Phone"), start=1):
+            tk.Label(dialog, text=field, bg=self.PANEL, fg=self.MUTED,
+                     font=("Segoe UI", 9, "bold")).grid(
+                         row=row_num * 2 - 1, column=0, sticky="w", padx=20)
+            entry = tk.Entry(dialog, font=("Segoe UI", 10), relief="flat",
+                             bg="#F8FAFC", fg=self.TEXT,
+                             highlightthickness=1, highlightbackground=self.BORDER)
+            entry.grid(row=row_num * 2, column=0, sticky="ew", padx=20, pady=(4, 9), ipady=7)
+            entry.insert(0, str(initial.get(field, "")))
+            fields[field] = entry
+
+        tk.Label(dialog, text="Consent (OptIn)", bg=self.PANEL, fg=self.MUTED,
+                 font=("Segoe UI", 9, "bold")).grid(row=5, column=0, sticky="w", padx=20)
+        consent = ttk.Combobox(dialog, values=("Yes", "No"), state="readonly")
+        consent.grid(row=6, column=0, sticky="ew", padx=20, pady=(4, 10), ipady=3)
+        consent.set("Yes" if is_opted_in(initial.get("OptIn", "")) else "No")
+
+        result = {"value": None}
+        def save():
+            name = fields["Name"].get().strip()
+            phone = fields["Phone"].get().strip()
+            digits = self._normalized_phone(phone)
+            if not name:
+                messagebox.showwarning("Name required", "Enter the contact name.", parent=dialog)
+                return
+            if len(digits) < 8 or len(digits) > 15:
+                messagebox.showwarning("Invalid phone", "Enter a phone number with 8 to 15 digits.", parent=dialog)
+                return
+            result["value"] = {"Name": name, "Phone": phone, "OptIn": consent.get()}
+            dialog.destroy()
+
+        buttons = tk.Frame(dialog, bg=self.PANEL)
+        buttons.grid(row=7, column=0, sticky="e", padx=20, pady=(3, 16))
+        self._button(buttons, "Cancel", dialog.destroy, compact=True).pack(side="right", padx=(7, 0))
+        self._button(buttons, "Save contact", save, primary=True, compact=True).pack(side="right")
+        dialog.wait_window()
+        return result["value"]
+
+    def add_contact(self):
+        if self.contact_df is None:
+            self.contact_df = pd.DataFrame(columns=["Name", "Phone", "OptIn"])
+            self.file_path = None
+        value = self._contact_dialog("Add contact")
+        if value:
+            self.contact_df = pd.concat(
+                [self.contact_df, pd.DataFrame([value])], ignore_index=True)
+            self._mark_contacts_changed()
+            self._refresh_contact_summary()
+            self._filter_contacts()
+            self.log(f"Added contact: {value['Name']}", "success")
+
+    def edit_contact(self):
+        if self.contact_df is None:
+            messagebox.showinfo("No contacts", "Import or add a contact first.")
+            return
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo("Select contact", "Select a contact row to edit.")
+            return
+        index = int(selected[0])
+        updated = self._contact_dialog("Edit contact", self.contact_df.iloc[index].to_dict())
+        if updated:
+            for key, value in updated.items():
+                self.contact_df.at[index, key] = value
+            self._mark_contacts_changed()
+            self._refresh_contact_summary()
+            self._filter_contacts()
+            self.log(f"Updated contact: {updated['Name']}", "success")
+
+    def delete_contact(self):
+        if self.contact_df is None:
+            return
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo("Select contact", "Select one or more contacts to delete.")
+            return
+        if not messagebox.askyesno("Delete contacts",
+                                   f"Delete {len(selected)} selected contact(s)?"):
+            return
+        indexes = sorted((int(item) for item in selected), reverse=True)
+        self.contact_df = self.contact_df.drop(index=indexes).reset_index(drop=True)
+        self._mark_contacts_changed()
+        self._refresh_contact_summary()
+        self._filter_contacts()
+        self.log(f"Deleted {len(indexes)} contact(s).", "warning")
+
+    def _refresh_contact_summary(self):
+        if self.contact_df is None:
+            total = opted = 0
+        else:
+            total = len(self.contact_df)
+            opted = sum(1 for value in self.contact_df["OptIn"] if is_opted_in(value))
+        self.total_value.config(text=str(total))
+        self.optin_value.config(text=str(opted))
+        self.skipped_value.config(text=str(total - opted))
+        self.contact_count_label.config(text=f"{total:,} contacts · {opted:,} opted in")
+
+    def save_contacts(self):
+        if self.contact_df is None:
+            return
+        target = filedialog.asksaveasfilename(
+            title="Save managed contacts",
+            defaultextension=".csv",
+            initialfile="mrsa_contacts.csv",
+            filetypes=[("CSV files", "*.csv")]
+        )
+        if not target:
+            return
+        try:
+            self.contact_df.to_csv(target, index=False, encoding="utf-8-sig")
+            self.file_path = target
+            self.contacts_dirty = False
+            self.save_contacts_button.config(state="disabled")
+            self.contact_file_label.config(text=os.path.basename(target), fg=self.TEXT)
+            self._refresh_contact_summary()
+            self.log(f"Saved contact list: {target}", "success")
+            messagebox.showinfo("Contacts saved", "Your changes are saved. Campaigns will use this updated CSV.")
+        except Exception as error:
+            self.log(f"Could not save contacts: {error!r}", "error")
+            messagebox.showerror("Save failed", str(error))
+
     def _filter_contacts(self):
         if self.contact_df is None:
+            self.contact_count_label.config(text="0 contacts")
             return
         query = self.search_var.get().strip().lower()
         self.tree.delete(*self.tree.get_children())
-        for _, row in self.contact_df.iterrows():
+        for index, row in self.contact_df.iterrows():
             name = str(row.get("Name", ""))
             phone = str(row.get("Phone", ""))
             consent = str(row.get("OptIn", "")).strip()
@@ -410,10 +609,11 @@ class WhatsAppBlasterApp:
                 continue
             allowed = is_opted_in(consent)
             self.tree.insert(
-                "", "end",
+                "", "end", iid=str(index),
                 values=(name, phone, "OPTED IN" if allowed else "SKIPPED"),
                 tags=("allowed" if allowed else "skipped",)
             )
+        self._refresh_contact_summary()
 
     def _update_message_count(self, _event=None):
         if hasattr(self, "message_count_label"):
@@ -460,6 +660,8 @@ class WhatsAppBlasterApp:
 
             self.contact_df = dataframe
             self.file_path = file_path
+            self.contacts_dirty = False
+            self.save_contacts_button.config(state="disabled")
             self.last_statuses = {}
             self.last_attachment_path = None
             self._update_retry_button()
@@ -467,9 +669,7 @@ class WhatsAppBlasterApp:
             self._filter_contacts()
             skipped = len(dataframe) - eligible_count
             self._refresh_delivery_kpis({})
-            self.total_value.config(text=str(len(dataframe)))
-            self.optin_value.config(text=str(eligible_count))
-            self.skipped_value.config(text=str(skipped))
+            self._refresh_contact_summary()
             self.contact_file_label.config(
                 text=os.path.basename(file_path), fg=self.TEXT
             )
@@ -533,6 +733,12 @@ class WhatsAppBlasterApp:
             messagebox.showwarning("Message required", "Enter your message before starting.")
             self.message_box.focus_set()
             return
+        if self.contacts_dirty:
+            messagebox.showwarning(
+                "Save contact changes",
+                "You have unsaved contact changes. Click Save changes before starting a campaign."
+            )
+            return
         if self.attachment_path and not os.path.isfile(self.attachment_path):
             messagebox.showerror("Attachment missing", "The selected attachment no longer exists.")
             return
@@ -556,7 +762,11 @@ class WhatsAppBlasterApp:
 
         self.send_button.config(state="disabled", text="Campaign running…")
         self.progress["value"] = 0
-        self.progress["maximum"] = max(len(self.contact_df), 1)
+        self.progress["maximum"] = max(
+            sum(1 for value in self.contact_df["OptIn"] if is_opted_in(value)), 1)
+        self._update_monitor_counts({})
+        self.campaign_started_at = datetime.datetime.now()
+        self.progress_text.config(text="Preparing campaign…")
         self.progress_text.config(text="Connecting to WhatsApp…")
         self._set_connection_status("Connecting…", "Waiting for WhatsApp Web / QR scan")
         self.log(
@@ -570,7 +780,8 @@ class WhatsAppBlasterApp:
         def campaign_worker():
             try:
                 statuses = start_whatsapp_blast(
-                    self.file_path, message, self.attachment_path
+                    self.file_path, message, self.attachment_path,
+                    progress_callback=lambda event: self.campaign_queue.put(("progress", event))
                 ) or {}
                 self.campaign_queue.put(("done", statuses, None))
             except Exception as error:
@@ -581,11 +792,17 @@ class WhatsAppBlasterApp:
 
     def _check_campaign_result(self):
         try:
-            _, statuses, error_text = self.campaign_queue.get_nowait()
+            item = self.campaign_queue.get_nowait()
         except queue.Empty:
             self.root.after(200, self._check_campaign_result)
             return
 
+        if item[0] == "progress":
+            self._handle_campaign_progress(item[1])
+            self.root.after(100, self._check_campaign_result)
+            return
+
+        _, statuses, error_text = item
         if error_text:
             self.log(f"Sending process stopped: {error_text}", "error")
 
@@ -597,6 +814,27 @@ class WhatsAppBlasterApp:
         self._update_retry_button()
         self._finish_campaign(self.last_statuses)
 
+
+    def _handle_campaign_progress(self, event):
+        kind = event.get("type")
+        if kind == "connected":
+            self._set_connection_status("Connected", "WhatsApp Web is ready", "#166534")
+            self.progress_text.config(text="WhatsApp connected · sending messages")
+            self.log("WhatsApp Web connection established.", "success")
+            return
+        if kind == "contact":
+            current = int(event.get("current", 0))
+            total = max(int(event.get("total", 1)), 1)
+            status = event.get("status", "Processing")
+            self.progress.configure(maximum=total)
+            self.progress["value"] = current
+            self.progress_text.config(
+                text=f"Sending {current}/{total} · {event.get('name', 'Contact')}")
+            self.log(
+                f"{current}/{total} · {event.get('name', 'Contact')} · {status}",
+                "success" if status == "Success" else "warning" if status == "Partial" else "error"
+            )
+            return
 
     def _update_retry_button(self):
         retry_count = sum(
@@ -714,13 +952,18 @@ class WhatsAppBlasterApp:
             self.progress_text.config(text=f"Reporting {index}/{len(self.contact_df)}")
             self.root.update_idletasks()
 
+        self._update_monitor_counts(counts)
         self.log(
             "Campaign finished · " + " | ".join(
                 f"{key}: {value}" for key, value in counts.items()
             ),
             "success",
         )
-        self.progress_text.config(text="Completed")
+        elapsed = ""
+        if hasattr(self, "campaign_started_at"):
+            seconds = int((datetime.datetime.now() - self.campaign_started_at).total_seconds())
+            elapsed = f" · Duration: {seconds // 60}m {seconds % 60}s"
+        self.progress_text.config(text=f"Completed{elapsed}")
         try:
             if log_entries:
                 report_path = logs.save_log(log_entries)
