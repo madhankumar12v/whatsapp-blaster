@@ -616,7 +616,12 @@ def retry_failed_attachments(file_path, attachment_paths, previous_statuses):
         contact for contact in contacts
         if isinstance(previous_statuses.get(contact["phone"]), dict)
         and previous_statuses[contact["phone"]].get("text") == "Sent"
-        and previous_statuses[contact["phone"]].get("attachment") == "Failed"
+        and (
+            any(item.get("status") == "Failed"
+                for item in previous_statuses[contact["phone"]].get("images", []))
+            if previous_statuses[contact["phone"]].get("images")
+            else previous_statuses[contact["phone"]].get("attachment") == "Failed"
+        )
     ]
     if not retry_contacts:
         print("ℹ️ No contacts qualify for image-only retry.")
@@ -653,11 +658,38 @@ def retry_failed_attachments(file_path, attachment_paths, previous_statuses):
                         "//*[@id='main']"
                     ))
                 )
-                send_attachment(driver, attachment_paths)
+                previous = previous_statuses[phone]
+                image_states = {
+                    item.get("path"): item
+                    for item in previous.get("images", [])
+                }
+                failed_paths = [
+                    item.get("path") for item in previous.get("images", [])
+                    if item.get("status") == "Failed" and item.get("path")
+                ] or (attachment_paths if not previous.get("images") else [])
+                retry_results = send_attachment(driver, failed_paths, max_retries=2) if failed_paths else []
+                for item in retry_results:
+                    image_states[item["path"]] = item
+                merged_images = [
+                    image_states.get(os.path.abspath(path), {
+                        "path": os.path.abspath(path),
+                        "filename": os.path.basename(path),
+                        "status": "Failed",
+                        "attempts": 0,
+                        "detail": "No retry result was recorded.",
+                    })
+                    for path in attachment_paths
+                ]
+                sent_count = sum(1 for item in merged_images if item.get("status") == "Sent")
+                attachment_state = "Sent" if sent_count == len(merged_images) else (
+                    "Partial" if sent_count or any(item.get("status") == "Unconfirmed" for item in merged_images)
+                    else "Failed"
+                )
                 updated[phone] = {
-                    **previous_statuses[phone],
-                    "attachment": "Sent",
-                    "status": "Success",
+                    **previous,
+                    "images": merged_images,
+                    "attachment": attachment_state,
+                    "status": "Success" if attachment_state == "Sent" else "Partial",
                     "detail": "",
                 }
                 print(f"✅ Image-only retry succeeded for {phone}")
