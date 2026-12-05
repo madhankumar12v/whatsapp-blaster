@@ -984,6 +984,69 @@ class WhatsAppBlasterApp:
     def _normalized_phone(value):
         return "".join(ch for ch in str(value) if ch.isdigit())
 
+    def _campaign_safety_check(self):
+        """Review consent, phone validity and duplicate recipients before sending."""
+        if self.contact_df is None or self.contact_df.empty:
+            return {"eligible": 0, "invalid": 0, "duplicates": [], "no_consent": 0,
+                    "missing_evidence": 0, "warnings": []}
+
+        eligible_rows = []
+        no_consent = 0
+        invalid = 0
+        missing_evidence = 0
+        warnings = []
+
+        has_source = "ConsentSource" in self.contact_df.columns
+        has_date = "ConsentDate" in self.contact_df.columns
+
+        for _, row in self.contact_df.iterrows():
+            name = str(row.get("Name", "")).strip()
+            raw_phone = str(row.get("Phone", "")).strip()
+            phone = self._normalized_phone(raw_phone)
+
+            if not is_opted_in(row.get("OptIn", "")):
+                no_consent += 1
+                continue
+
+            if not name or len(phone) < 8 or len(phone) > 15:
+                invalid += 1
+                continue
+
+            eligible_rows.append((name, phone))
+
+            # Existing CSV files may only contain OptIn. Keep compatibility,
+            # but clearly warn when the source/date of permission is not recorded.
+            source = str(row.get("ConsentSource", "")).strip() if has_source else ""
+            consent_date = str(row.get("ConsentDate", "")).strip() if has_date else ""
+            if not source or not consent_date:
+                missing_evidence += 1
+
+        phone_counts = {}
+        for _name, phone in eligible_rows:
+            phone_counts[phone] = phone_counts.get(phone, 0) + 1
+        duplicates = sorted(phone for phone, count in phone_counts.items() if count > 1)
+
+        if no_consent:
+            warnings.append(f"{no_consent} contact(s) have no explicit OptIn = Yes and will be skipped.")
+        if invalid:
+            warnings.append(f"{invalid} opted-in row(s) have a missing name or invalid phone number and will be skipped.")
+        if duplicates:
+            warnings.append(f"{len(duplicates)} duplicate phone number(s) found among opted-in contacts. Fix duplicates before sending.")
+        if missing_evidence:
+            warnings.append(
+                f"{missing_evidence} opted-in contact(s) lack ConsentSource and/or ConsentDate. "
+                "Confirm that you have permission for this message before proceeding."
+            )
+
+        return {
+            "eligible": len(eligible_rows),
+            "invalid": invalid,
+            "duplicates": duplicates,
+            "no_consent": no_consent,
+            "missing_evidence": missing_evidence,
+            "warnings": warnings,
+        }
+
     def start_blasting(self):
         message = self.message_box.get("1.0", tk.END).strip()
         if self.contact_df is None or self.contact_df.empty or not self.file_path:
@@ -1003,18 +1066,52 @@ class WhatsAppBlasterApp:
             messagebox.showerror("Attachment missing", "The selected attachment no longer exists.")
             return
 
-        eligible = self.contact_df[self.contact_df["OptIn"].apply(is_opted_in)]
-        if eligible.empty:
+        safety = self._campaign_safety_check()
+        if safety["eligible"] == 0:
             messagebox.showwarning(
                 "No eligible contacts",
-                "No rows have explicit OptIn = Yes. Nothing will be sent."
+                "No valid contacts with explicit OptIn = Yes were found. Nothing will be sent."
             )
             return
 
+        if safety["duplicates"]:
+            duplicate_preview = ", ".join(safety["duplicates"][:8])
+            if len(safety["duplicates"]) > 8:
+                duplicate_preview += f", and {len(safety['duplicates']) - 8} more"
+            messagebox.showerror(
+                "Safety check blocked campaign",
+                f"Found {len(safety['duplicates'])} duplicate phone number(s):\\n"
+                f"{duplicate_preview}\\n\\n"
+                "Remove duplicate rows from the contact file, save the file, and run the safety check again. "
+                "No messages have been sent."
+            )
+            self.log(
+                f"Safety check blocked campaign · {len(safety['duplicates'])} duplicate phone number(s).",
+                "error",
+            )
+            return
+
+        warning_text = "\\n".join(f"• {item}" for item in safety["warnings"])
+        if warning_text:
+            self.log(
+                f"Safety check · {safety['eligible']} eligible · {len(safety['warnings'])} warning(s).",
+                "warning",
+            )
+            confirm_text = (
+                f"Safety check found {len(safety['warnings'])} warning(s):\\n\\n"
+                f"{warning_text}\\n\\n"
+                f"Valid opted-in recipients: {safety['eligible']}\\n"
+                "Only continue if you have valid permission to send this exact type of message.\\n\\n"
+                "Continue to final campaign confirmation?"
+            )
+            if not messagebox.askyesno("Campaign safety warnings", confirm_text):
+                self.log("Campaign cancelled after safety warnings. No messages were sent.", "warning")
+                return
+
         confirmed = messagebox.askyesno(
             "Confirm campaign",
-            f"Ready to send to {len(eligible)} opted-in contacts.\\n\\n"
-            "Contacts without explicit OptIn = Yes will be skipped.\\n"
+            f"Ready to send to {safety['eligible']} valid opted-in contacts.\\n\\n"
+            "Contacts without explicit OptIn = Yes or with invalid details will be skipped.\\n"
             "Continue?"
         )
         if not confirmed:
