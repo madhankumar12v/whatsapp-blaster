@@ -88,7 +88,7 @@ def get_driver():
 
 
 def _click_attachment_menu(driver, wait, attachment_path):
-    """Open Attach and explicitly select Photos & videos for image uploads."""
+    """Open Attach, mark existing inputs, then explicitly choose Photos & videos."""
     mime, _ = mimetypes.guess_type(attachment_path)
     if not mime or not mime.lower().startswith("image/"):
         raise ValueError("This attachment flow currently supports image files only.")
@@ -110,9 +110,14 @@ def _click_attachment_menu(driver, wait, attachment_path):
     else:
         raise RuntimeError(f"Could not open WhatsApp attachment menu: {last_error!r}")
 
-    # Select the actual Photos & videos menu item. This is important:
-    # choosing the generic '*' file input can route an image through the
-    # wrong composer (including sticker-style handling).
+    # Mark all existing file inputs. After selecting Photos & videos, the
+    # intended upload input should be newly created by that menu action.
+    driver.execute_script("""
+        document.querySelectorAll("input[type='file']").forEach(el => {
+            el.setAttribute("data-mrsa-existing-input", "1");
+        });
+    """)
+
     photos_item = WebDriverWait(driver, 12).until(
         EC.element_to_be_clickable((
             By.XPATH,
@@ -126,25 +131,38 @@ def _click_attachment_menu(driver, wait, attachment_path):
 
 
 def _select_file_input(driver, wait, attachment_path):
-    """Select only an image/* file input; never fall back to generic '*'/document."""
+    """Use only the new image input created by Photos & videos, not an older sticker input."""
     def image_input(current_driver):
-        inputs = current_driver.find_elements(By.CSS_SELECTOR, "input[type='file']")
+        inputs = current_driver.find_elements(
+            By.CSS_SELECTOR,
+            "input[type='file']:not([data-mrsa-existing-input='1'])"
+        )
+        details = []
         for element in inputs:
             try:
                 accept = (element.get_attribute("accept") or "").lower().replace(" ", "")
+                details.append({
+                    "accept": accept,
+                    "multiple": element.get_attribute("multiple"),
+                    "name": element.get_attribute("name"),
+                    "class": (element.get_attribute("class") or "")[:100],
+                })
                 if "image/*" in accept:
+                    print(f"📎 Selected new Photos & videos input: accept={accept!r}")
                     return element
             except Exception:
                 continue
+        if details:
+            print(f"🔍 New file inputs after Photos & videos: {details}")
         return False
 
     try:
         return WebDriverWait(driver, 15).until(image_input)
     except TimeoutException as error:
         raise RuntimeError(
-            "WhatsApp did not expose an image/* upload input after Photos & videos "
-            "was selected. The app will not use a generic file input because that "
-            "could send the image through the wrong media flow."
+            "WhatsApp did not create a new image/* input after Photos & videos "
+            "was selected. Existing file inputs were deliberately ignored to "
+            "avoid routing the image through the sticker/document composer."
         ) from error
 
 def send_attachment(driver, attachment_path):
@@ -189,15 +207,23 @@ def send_attachment(driver, attachment_path):
                 });
             if (!media.length) return null;
 
-            // Prefer an explicit accessible Send control inside a dialog or
-            // media-preview container.
-            const roots = [...document.querySelectorAll(
-                '[role="dialog"], [data-testid*="media"], ' +
-                '[data-testid*="preview"], [class*="media-editor"], ' +
-                '[class*="media-attachment"]'
-            )].filter(visible);
-            const sendPattern = /send/i;
-            const candidates = [...document.querySelectorAll(
+            // Require the normal photo caption field. Sticker composers do
+            // not expose the "Add a caption" field used by photo attachments.
+            const caption = [...document.querySelectorAll(
+                '[contenteditable="true"], textarea, input'
+            )].find(el => {
+                if (!visible(el)) return false;
+                const label = [
+                    el.getAttribute('aria-label') || '',
+                    el.getAttribute('data-placeholder') || '',
+                    el.getAttribute('placeholder') || '',
+                    el.getAttribute('title') || ''
+                ].join(' ');
+                return /add a caption|caption/i.test(label);
+            });
+            if (!caption) return null;
+
+            const sendButtons = [...document.querySelectorAll(
                 'button, [role="button"], [data-testid="send"]'
             )].filter(el => {
                 if (!visible(el) || el.disabled ||
@@ -208,26 +234,20 @@ def send_attachment(driver, attachment_path):
                     el.getAttribute('data-testid') || '',
                     el.innerText || el.textContent || ''
                 ].join(' ');
-                return sendPattern.test(label);
+                return /send/i.test(label);
             });
 
-            for (const root of roots.reverse()) {
+            // Find the smallest visible ancestor containing both the large
+            // photo preview and caption field; only use its explicit Send.
+            let root = caption;
+            for (let depth = 0; root && depth < 12; depth++, root = root.parentElement) {
                 if (!media.some(img => root.contains(img))) continue;
-                const scoped = candidates.find(btn => root.contains(btn));
-                if (scoped) return scoped;
+                const scopedSend = sendButtons.find(btn => root.contains(btn));
+                if (scopedSend) return scopedSend;
             }
-
-            // Fallback for WhatsApp builds without a labelled dialog:
-            // require a large media preview outside chat history AND a
-            // lower-right button explicitly labelled as Send.
-            const lowerRight = candidates.filter(btn => {
-                const r = btn.getBoundingClientRect();
-                return r.right > window.innerWidth * 0.60 &&
-                       r.bottom > window.innerHeight * 0.50;
-            });
-            return lowerRight.length ? lowerRight[lowerRight.length - 1] : null;
+            return null;
         """)
-    
+
     try:
         print("⏳ Waiting for WhatsApp image preview and its Send button...")
         send_control = WebDriverWait(driver, 45).until(visible_preview_send_control)
