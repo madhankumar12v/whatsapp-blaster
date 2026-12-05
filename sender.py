@@ -409,7 +409,7 @@ def send_message(driver, phone_number, message, attachment_path=None):
         return result
 
 
-def start_whatsapp_blast(file_path, message, attachment_path=None):
+def start_whatsapp_blast(file_path, message, attachment_path=None, progress_callback=None):
     """Send only to explicitly opted-in contacts and return detailed statuses."""
     print("🚀 Starting WhatsApp Blaster...")
     contacts = load_contacts(file_path)
@@ -432,6 +432,8 @@ def start_whatsapp_blast(file_path, message, attachment_path=None):
             ))
         )
         time.sleep(3)
+        if progress_callback:
+            progress_callback({"type": "connected"})
 
         # Keep the campaign running while Chrome stays out of the way.
         # Wait until WhatsApp is logged in first so a first-time QR scan is possible.
@@ -446,6 +448,15 @@ def start_whatsapp_blast(file_path, message, attachment_path=None):
             print(f"📤 Sending to {contact['name']} ({phone}) ({index}/{len(contacts)})...")
             statuses[phone] = send_message(driver, phone, message, attachment_path)
             print(f"📋 {index}/{len(contacts)}: {statuses[phone]['status']}")
+            if progress_callback:
+                progress_callback({
+                    "type": "contact",
+                    "current": index,
+                    "total": len(contacts),
+                    "name": contact["name"],
+                    "phone": phone,
+                    "status": statuses[phone].get("status", "Failed"),
+                })
 
         print("🎉 Sending process completed.")
         return statuses
