@@ -63,7 +63,7 @@ class WhatsAppBlasterApp:
         style.configure(
             "App.Treeview.Heading",
             background=self.PANEL_LIGHT,
-            foreground="#cbd5e1",
+            foreground="#475569",
             relief="flat",
             borderwidth=0,
             font=("Segoe UI", 9, "bold"),
@@ -188,7 +188,7 @@ class WhatsAppBlasterApp:
             stats.columnconfigure(i, weight=1)
         self.total_value = self._stat(stats, "TOTAL", "0", 0)
         self.optin_value = self._stat(stats, "OPTED IN", "0", 1, self.GREEN)
-        self.skipped_value = self._stat(stats, "SKIPPED", "0", 2, "#fbbf24")
+        self.skipped_value = self._stat(stats, "SKIPPED", "0", 2, "#B45309")
 
         # Table card
         table_card = self._panel(left, 10)
