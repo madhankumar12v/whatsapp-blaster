@@ -202,22 +202,29 @@ def _close_windows_file_picker():
         print(f"⚠️ Could not automatically close Windows file picker: {error!r}")
 
 
-def send_attachment(driver, attachment_path):
-    """Upload a file and send it from WhatsApp's media/document preview."""
-    absolute_path = os.path.abspath(attachment_path)
-    if not os.path.isfile(absolute_path):
-        raise FileNotFoundError(f"Attachment file does not exist: {absolute_path}")
-
+def send_attachment(driver, attachment_paths):
+    """Upload multiple files together and send them in one WhatsApp media batch."""
+    if isinstance(attachment_paths, (str, os.PathLike)):
+        attachment_paths = [str(attachment_paths)]
+    absolute_paths = [os.path.abspath(path) for path in attachment_paths]
+    if not absolute_paths:
+        raise ValueError("No image attachments were selected.")
+    missing = [path for path in absolute_paths if not os.path.isfile(path)]
+    if missing:
+        raise FileNotFoundError("Attachment file(s) do not exist: " + ", ".join(missing))
     wait = WebDriverWait(driver, 25)
-    _click_attachment_menu(driver, wait, absolute_path)
-    file_input = _select_file_input(driver, wait, absolute_path)
+    _click_attachment_menu(driver, wait, absolute_paths[0])
+    file_input = _select_file_input(driver, wait, absolute_paths[0])
+    if len(absolute_paths) > 1 and file_input.get_attribute("multiple") is None:
+        raise RuntimeError("WhatsApp's Photos & videos input does not currently support multiple selection. No images were sent.")
     baseline_media_count = driver.execute_script("""
         const panel = document.querySelector('[data-testid="conversation-panel-messages"]');
         return panel ? panel.querySelectorAll(
             '[data-testid="image-thumb"], [data-testid="media-url-provider"]'
         ).length : 0;
     """)
-    file_input.send_keys(absolute_path)
+    # Selenium accepts newline-separated paths for a multiple file input.
+    file_input.send_keys("\n".join(absolute_paths))
     # Photos & videos may also open the native Windows file picker.
     # Selenium sets the input directly; dismiss that leftover dialog afterward.
     _close_windows_file_picker()
@@ -356,11 +363,15 @@ def send_attachment(driver, attachment_path):
             f"Original error: {error!r}"
         ) from error
 
-def send_message(driver, phone_number, message, attachment_path=None):
-    """Send text and optional attachment; return separate delivery statuses."""
+def send_message(driver, phone_number, message, attachment_paths=None):
+    """Send text and optional image batch; return separate delivery statuses."""
+    if isinstance(attachment_paths, (str, os.PathLike)):
+        attachment_paths = [str(attachment_paths)]
+    attachment_paths = list(attachment_paths or [])
     result = {
         "text": "Failed",
-        "attachment": "Not requested" if not attachment_path else "Failed",
+        "attachment": "Not requested" if not attachment_paths else "Failed",
+        "attachment_count": len(attachment_paths),
         "status": "Failed",
         "detail": "",
     }
@@ -430,12 +441,12 @@ def send_message(driver, phone_number, message, attachment_path=None):
         result["text"] = "Sent"
         print(f"✅ Text message sent to {phone_number}")
 
-        if attachment_path:
+        if attachment_paths:
             try:
-                print(f"📎 Attaching file: {os.path.abspath(attachment_path)}")
-                send_attachment(driver, attachment_path)
+                print(f"📎 Attaching {len(attachment_paths)} image(s) to {phone_number}")
+                send_attachment(driver, attachment_paths)
                 result["attachment"] = "Sent"
-                print(f"✅ Attachment sent to {phone_number}")
+                print(f"✅ {len(attachment_paths)} image(s) sent to {phone_number}")
             except Exception as attachment_error:
                 result["attachment"] = "Failed"
                 result["detail"] = repr(attachment_error)
@@ -461,16 +472,20 @@ def send_message(driver, phone_number, message, attachment_path=None):
         return result
 
 
-def start_whatsapp_blast(file_path, message, attachment_path=None, progress_callback=None):
+def start_whatsapp_blast(file_path, message, attachment_paths=None, progress_callback=None):
     """Send only to explicitly opted-in contacts and return detailed statuses."""
+    if isinstance(attachment_paths, (str, os.PathLike)):
+        attachment_paths = [str(attachment_paths)]
+    attachment_paths = list(attachment_paths or [])
     print("🚀 Starting WhatsApp Blaster...")
     contacts = load_contacts(file_path)
     if not contacts:
         print("⚠️ No explicitly opted-in, valid contacts found. Nothing was sent.")
         return {}
 
-    if attachment_path and not os.path.isfile(attachment_path):
-        raise FileNotFoundError(f"Attachment file not found: {attachment_path}")
+    missing_attachments = [path for path in attachment_paths if not os.path.isfile(path)]
+    if missing_attachments:
+        raise FileNotFoundError("Attachment file(s) not found: " + ", ".join(missing_attachments))
 
     driver = get_driver()
     statuses = {}
@@ -498,7 +513,7 @@ def start_whatsapp_blast(file_path, message, attachment_path=None, progress_call
         for index, contact in enumerate(contacts, 1):
             phone = contact["phone"]
             print(f"📤 Sending to {contact['name']} ({phone}) ({index}/{len(contacts)})...")
-            statuses[phone] = send_message(driver, phone, message, attachment_path)
+            statuses[phone] = send_message(driver, phone, message, attachment_paths)
             print(f"📋 {index}/{len(contacts)}: {statuses[phone]['status']}")
             if progress_callback:
                 progress_callback({
@@ -516,10 +531,16 @@ def start_whatsapp_blast(file_path, message, attachment_path=None, progress_call
         driver.quit()
 
 
-def retry_failed_attachments(file_path, attachment_path, previous_statuses):
-    """Retry only image attachments for contacts whose text was already sent."""
-    if not attachment_path or not os.path.isfile(attachment_path):
-        raise FileNotFoundError(f"Attachment file not found: {attachment_path}")
+def retry_failed_attachments(file_path, attachment_paths, previous_statuses):
+    """Retry the selected image batch only for contacts whose text was already sent."""
+    if isinstance(attachment_paths, (str, os.PathLike)):
+        attachment_paths = [str(attachment_paths)]
+    attachment_paths = list(attachment_paths or [])
+    if not attachment_paths:
+        raise FileNotFoundError("No image attachments are available for retry.")
+    missing_attachments = [path for path in attachment_paths if not os.path.isfile(path)]
+    if missing_attachments:
+        raise FileNotFoundError("Attachment file(s) not found: " + ", ".join(missing_attachments))
 
     contacts = load_contacts(file_path)
     retry_contacts = [
@@ -563,7 +584,7 @@ def retry_failed_attachments(file_path, attachment_path, previous_statuses):
                         "//*[@id='main']"
                     ))
                 )
-                send_attachment(driver, attachment_path)
+                send_attachment(driver, attachment_paths)
                 updated[phone] = {
                     **previous_statuses[phone],
                     "attachment": "Sent",
