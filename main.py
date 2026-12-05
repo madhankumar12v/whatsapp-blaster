@@ -361,6 +361,9 @@ class WhatsAppBlasterApp:
 
             self.contact_df = dataframe
             self.file_path = file_path
+            self.last_statuses = {}
+            self.last_attachment_path = None
+            self._update_retry_button()
             self.tree.delete(*self.tree.get_children())
             eligible_count = 0
 
@@ -413,6 +416,9 @@ class WhatsAppBlasterApp:
         )
         if attachment_file:
             self.attachment_path = attachment_file
+            self.last_statuses = {}
+            self.last_attachment_path = None
+            self._update_retry_button()
             self.attachment_label.config(
                 text=os.path.basename(attachment_file), fg=self.GREEN
             )
