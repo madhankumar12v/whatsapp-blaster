@@ -1190,6 +1190,20 @@ class WhatsAppBlasterApp:
 
     def _handle_campaign_progress(self, event):
         kind = event.get("type")
+        if kind == "images":
+            images = event.get("images", [])
+            sent = sum(1 for item in images if item.get("status") == "Sent")
+            self.log(
+                f"{event.get('name', 'Contact')} · Images {sent}/{len(images)} confirmed",
+                "success" if sent == len(images) else "warning",
+            )
+            for item in images:
+                self.log(
+                    f"  {item.get('filename', 'Image')} · {item.get('status', 'Unknown')} "
+                    f"· {item.get('attempts', 0)} attempt(s)",
+                    "success" if item.get("status") == "Sent" else "warning",
+                )
+            return
         if kind == "connected":
             self._set_connection_status("Connected", "WhatsApp Web is ready", "#166534")
             self.progress_text.config(text="WhatsApp connected · sending messages")

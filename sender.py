@@ -202,29 +202,22 @@ def _close_windows_file_picker():
         print(f"⚠️ Could not automatically close Windows file picker: {error!r}")
 
 
-def send_attachment(driver, attachment_paths):
-    """Upload multiple files together and send them in one WhatsApp media batch."""
-    if isinstance(attachment_paths, (str, os.PathLike)):
-        attachment_paths = [str(attachment_paths)]
-    absolute_paths = [os.path.abspath(path) for path in attachment_paths]
-    if not absolute_paths:
-        raise ValueError("No image attachments were selected.")
-    missing = [path for path in absolute_paths if not os.path.isfile(path)]
-    if missing:
-        raise FileNotFoundError("Attachment file(s) do not exist: " + ", ".join(missing))
+def _send_single_attachment(driver, attachment_path):
+    """Upload and confirm exactly one image; never batch file paths."""
+    absolute_path = os.path.abspath(attachment_path)
+    if not os.path.isfile(absolute_path):
+        raise FileNotFoundError(f"Attachment file does not exist: {absolute_path}")
     wait = WebDriverWait(driver, 25)
-    _click_attachment_menu(driver, wait, absolute_paths[0])
-    file_input = _select_file_input(driver, wait, absolute_paths[0])
-    if len(absolute_paths) > 1 and file_input.get_attribute("multiple") is None:
-        raise RuntimeError("WhatsApp's Photos & videos input does not currently support multiple selection. No images were sent.")
+    _click_attachment_menu(driver, wait, absolute_path)
+    file_input = _select_file_input(driver, wait, absolute_path)
     baseline_media_count = driver.execute_script("""
         const panel = document.querySelector('[data-testid="conversation-panel-messages"]');
         return panel ? panel.querySelectorAll(
             '[data-testid="image-thumb"], [data-testid="media-url-provider"]'
         ).length : 0;
     """)
-    # Selenium accepts newline-separated paths for a multiple file input.
-    file_input.send_keys("\n".join(absolute_paths))
+    # Select exactly one image for this upload attempt.
+    file_input.send_keys(absolute_path)
     # Photos & videos may also open the native Windows file picker.
     # Selenium sets the input directly; dismiss that leftover dialog afterward.
     _close_windows_file_picker()
@@ -295,10 +288,12 @@ def send_attachment(driver, attachment_paths):
             return null;
         """)
 
+    send_clicked = False
     try:
-        print("⏳ Waiting for WhatsApp image preview and its Send button...")
+        print(f"⏳ Waiting for WhatsApp preview for {os.path.basename(absolute_path)}...")
         send_control = WebDriverWait(driver, 45).until(visible_preview_send_control)
         send_control.click()
+        send_clicked = True
         print("✅ Clicked the Send button belonging to the image preview.")
         # Confirm the media appears in chat history before reporting success.
         def media_message_appeared(current_driver):
@@ -360,8 +355,60 @@ def send_attachment(driver, attachment_paths):
         raise RuntimeError(
             "WhatsApp image preview/send could not be safely confirmed. "
             "The script did not click the normal chat Send button. "
+            ("SEND_CLICKED_UNCONFIRMED: " if send_clicked else "") +
             f"Original error: {error!r}"
         ) from error
+
+def send_attachment(driver, attachment_paths, max_retries=2):
+    """
+    Send images one at a time and return an independent result for each file.
+    max_retries counts retries after the first attempt (default: two).
+    An uncertain result after clicking Send is never retried automatically,
+    because doing so could create a duplicate message.
+    """
+    if isinstance(attachment_paths, (str, os.PathLike)):
+        attachment_paths = [str(attachment_paths)]
+    paths = [os.path.abspath(path) for path in (attachment_paths or [])]
+    if not paths:
+        raise ValueError("No image attachments were selected.")
+    missing = [path for path in paths if not os.path.isfile(path)]
+    if missing:
+        raise FileNotFoundError("Attachment file(s) do not exist: " + ", ".join(missing))
+
+    results = []
+    for index, path in enumerate(paths, 1):
+        item = {
+            "path": path,
+            "filename": os.path.basename(path),
+            "status": "Failed",
+            "attempts": 0,
+            "detail": "",
+        }
+        for attempt in range(1, max(0, int(max_retries)) + 2):
+            item["attempts"] = attempt
+            try:
+                print(f"🖼️ Image {index}/{len(paths)} · {item['filename']} · attempt {attempt}")
+                _send_single_attachment(driver, path)
+                item["status"] = "Sent"
+                item["detail"] = ""
+                print(f"✅ Image {index}/{len(paths)} confirmed in chat history.")
+                break
+            except Exception as error:
+                item["detail"] = repr(error)
+                if "SEND_CLICKED_UNCONFIRMED:" in str(error):
+                    item["status"] = "Unconfirmed"
+                    print("⚠️ Send was clicked but delivery confirmation is uncertain; not retrying to avoid duplicates.")
+                    break
+                if attempt <= max_retries:
+                    print(f"↻ Image upload failed before Send; retrying {item['filename']} ({attempt}/{max_retries}).")
+                    time.sleep(1.5)
+                else:
+                    item["status"] = "Failed"
+                    print(f"❌ Image failed after {attempt} attempt(s): {item['filename']}")
+                    traceback.print_exc()
+        results.append(item)
+    return results
+
 
 def send_message(driver, phone_number, message, attachment_paths=None):
     """Send text and optional image batch; return separate delivery statuses."""
@@ -372,6 +419,7 @@ def send_message(driver, phone_number, message, attachment_paths=None):
         "text": "Failed",
         "attachment": "Not requested" if not attachment_paths else "Failed",
         "attachment_count": len(attachment_paths),
+        "images": [],
         "status": "Failed",
         "detail": "",
     }
@@ -444,17 +492,31 @@ def send_message(driver, phone_number, message, attachment_paths=None):
         if attachment_paths:
             try:
                 print(f"📎 Attaching {len(attachment_paths)} image(s) to {phone_number}")
-                send_attachment(driver, attachment_paths)
-                result["attachment"] = "Sent"
-                print(f"✅ {len(attachment_paths)} image(s) sent to {phone_number}")
+                image_results = send_attachment(driver, attachment_paths, max_retries=2)
+                result["images"] = image_results
+                sent_count = sum(1 for item in image_results if item.get("status") == "Sent")
+                uncertain_count = sum(1 for item in image_results if item.get("status") == "Unconfirmed")
+                if sent_count == len(image_results):
+                    result["attachment"] = "Sent"
+                elif sent_count or uncertain_count:
+                    result["attachment"] = "Partial"
+                else:
+                    result["attachment"] = "Failed"
+                print(f"📊 Image result for {phone_number}: {sent_count}/{len(image_results)} confirmed sent")
             except Exception as attachment_error:
                 result["attachment"] = "Failed"
                 result["detail"] = repr(attachment_error)
+                result["images"] = [
+                    {"path": path, "filename": os.path.basename(path),
+                     "status": "Failed", "attempts": 0,
+                     "detail": repr(attachment_error)}
+                    for path in attachment_paths
+                ]
                 print(f"⚠️ Text sent, attachment failed for {phone_number}: {attachment_error!r}")
                 traceback.print_exc()
 
         result["status"] = (
-            "Success" if result["text"] == "Sent" and result["attachment"] != "Failed"
+            "Success" if result["text"] == "Sent" and result["attachment"] in ("Sent", "Not requested")
             else "Partial" if result["text"] == "Sent"
             else "Failed"
         )
@@ -515,6 +577,13 @@ def start_whatsapp_blast(file_path, message, attachment_paths=None, progress_cal
             print(f"📤 Sending to {contact['name']} ({phone}) ({index}/{len(contacts)})...")
             statuses[phone] = send_message(driver, phone, message, attachment_paths)
             print(f"📋 {index}/{len(contacts)}: {statuses[phone]['status']}")
+            if progress_callback and statuses[phone].get("images"):
+                progress_callback({
+                    "type": "images",
+                    "name": contact["name"],
+                    "phone": phone,
+                    "images": statuses[phone]["images"],
+                })
             if progress_callback:
                 progress_callback({
                     "type": "contact",
