@@ -7,7 +7,6 @@ from urllib.parse import quote
 import pandas as pd
 from selenium import webdriver
 from selenium.webdriver.common.by import By
-from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.chrome.options import Options
 from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.support.ui import WebDriverWait
@@ -61,13 +60,10 @@ def load_contacts(file_path):
 
 
 def get_driver():
-    """Start Chrome with this project's ChromeDriver and existing WhatsApp profile."""
+    """Start Chrome using Selenium Manager and preserve this project's WhatsApp profile."""
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    driver_path = os.path.join(base_dir, "chromedriver.exe")
     profile_path = os.path.join(base_dir, "chrome-data")
-
-    if not os.path.isfile(driver_path):
-        raise FileNotFoundError(f"Project ChromeDriver was not found: {driver_path}")
+    os.makedirs(profile_path, exist_ok=True)
 
     options = Options()
     options.add_argument("--no-sandbox")
@@ -78,14 +74,16 @@ def get_driver():
     options.add_argument(f"--user-data-dir={profile_path}")
 
     try:
-        driver = webdriver.Chrome(
-            service=Service(executable_path=driver_path),
-            options=options,
-        )
-        print(f"✅ Chrome started with project ChromeDriver: {driver_path}")
+        # Let Selenium Manager resolve a ChromeDriver compatible with the
+        # installed Chrome version. Do not force the bundled, potentially
+        # outdated chromedriver.exe.
+        print("🔎 Resolving a compatible ChromeDriver with Selenium Manager...")
+        driver = webdriver.Chrome(options=options)
+        print("✅ Chrome started using Selenium Manager.")
         return driver
     except WebDriverException as error:
         print(f"❌ Chrome startup error: {error!r}")
+        print("💡 Check that Chrome is closed and that this PC can access the internet.")
         raise
 
 
