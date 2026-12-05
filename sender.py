@@ -451,3 +451,73 @@ def start_whatsapp_blast(file_path, message, attachment_path=None):
         return statuses
     finally:
         driver.quit()
+
+
+def retry_failed_attachments(file_path, attachment_path, previous_statuses):
+    """Retry only image attachments for contacts whose text was already sent."""
+    if not attachment_path or not os.path.isfile(attachment_path):
+        raise FileNotFoundError(f"Attachment file not found: {attachment_path}")
+
+    contacts = load_contacts(file_path)
+    retry_contacts = [
+        contact for contact in contacts
+        if isinstance(previous_statuses.get(contact["phone"]), dict)
+        and previous_statuses[contact["phone"]].get("text") == "Sent"
+        and previous_statuses[contact["phone"]].get("attachment") == "Failed"
+    ]
+    if not retry_contacts:
+        print("ℹ️ No contacts qualify for image-only retry.")
+        return {}
+
+    driver = get_driver()
+    updated = {}
+    try:
+        driver.get("https://web.whatsapp.com")
+        print("🕒 Waiting for WhatsApp Web before image-only retry...")
+        WebDriverWait(driver, 120).until(
+            EC.presence_of_element_located((
+                By.XPATH,
+                "//*[@id='pane-side'] | //*[@aria-label='Chat list']"
+            ))
+        )
+        time.sleep(3)
+        try:
+            driver.minimize_window()
+            print("🪟 Chrome minimized. Image retry continues in the background.")
+        except WebDriverException as minimize_error:
+            print(f"⚠️ Could not minimize Chrome automatically: {minimize_error!r}")
+
+        for index, contact in enumerate(retry_contacts, 1):
+            phone = contact["phone"]
+            print(f"🖼️ Retrying image only for {contact['name']} ({phone}) ({index}/{len(retry_contacts)})...")
+            try:
+                # Navigate to the chat without composing or resending the text.
+                driver.get(f"https://web.whatsapp.com/send?phone={phone}")
+                WebDriverWait(driver, 40).until(
+                    EC.presence_of_element_located((
+                        By.XPATH,
+                        "//*[@id='main']"
+                    ))
+                )
+                send_attachment(driver, attachment_path)
+                updated[phone] = {
+                    **previous_statuses[phone],
+                    "attachment": "Sent",
+                    "status": "Success",
+                    "detail": "",
+                }
+                print(f"✅ Image-only retry succeeded for {phone}")
+            except Exception as error:
+                previous = previous_statuses[phone]
+                updated[phone] = {
+                    **previous,
+                    "attachment": "Failed",
+                    "status": "Partial",
+                    "detail": repr(error),
+                }
+                print(f"❌ Image-only retry failed for {phone}: {error!r}")
+                traceback.print_exc()
+
+        return updated
+    finally:
+        driver.quit()
