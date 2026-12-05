@@ -1,5 +1,7 @@
 import datetime
 import os
+import queue
+import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -27,6 +29,7 @@ class WhatsAppBlasterApp:
         self.contact_df = None
         self.file_path = None
         self.attachment_path = None
+        self.campaign_queue = queue.Queue()
         self._configure_window()
         self._configure_styles()
         self.create_ui()
@@ -448,8 +451,8 @@ class WhatsAppBlasterApp:
 
         confirmed = messagebox.askyesno(
             "Confirm campaign",
-            f"Ready to send to {len(eligible)} opted-in contacts.\n\n"
-            "Contacts without explicit OptIn = Yes will be skipped.\n"
+            f"Ready to send to {len(eligible)} opted-in contacts.\\n\\n"
+            "Contacts without explicit OptIn = Yes will be skipped.\\n"
             "Continue?"
         )
         if not confirmed:
@@ -458,19 +461,41 @@ class WhatsAppBlasterApp:
         self.send_button.config(state="disabled", text="Campaign running…")
         self.progress["value"] = 0
         self.progress["maximum"] = max(len(self.contact_df), 1)
-        self.progress_text.config(text="Connecting…")
-        self.log("Campaign started. Please keep this window open.", "warning")
+        self.progress_text.config(text="Connecting to WhatsApp…")
+        self.log(
+            "Campaign started. The window will remain responsive while Chrome works.",
+            "warning",
+        )
 
-        statuses = {}
+        # Selenium can wait up to 120 seconds for WhatsApp Web. Run it outside
+        # Tkinter's UI thread so Windows does not mark the campaign window
+        # as Not Responding while Chrome loads or the QR code is scanned.
+        def campaign_worker():
+            try:
+                statuses = start_whatsapp_blast(
+                    self.file_path, message, self.attachment_path
+                ) or {}
+                self.campaign_queue.put(("done", statuses, None))
+            except Exception as error:
+                self.campaign_queue.put(("done", {}, repr(error)))
+
+        threading.Thread(target=campaign_worker, daemon=True).start()
+        self.root.after(200, self._check_campaign_result)
+
+    def _check_campaign_result(self):
         try:
-            statuses = start_whatsapp_blast(
-                self.file_path, message, self.attachment_path
-            ) or {}
-        except Exception as error:
-            self.log(f"Sending process stopped: {error!r}", "error")
-        finally:
-            self.send_button.config(state="normal", text="▶  Start campaign")
+            _, statuses, error_text = self.campaign_queue.get_nowait()
+        except queue.Empty:
+            self.root.after(200, self._check_campaign_result)
+            return
 
+        if error_text:
+            self.log(f"Sending process stopped: {error_text}", "error")
+
+        self.send_button.config(state="normal", text="▶  Start campaign")
+        self._finish_campaign(statuses)
+
+    def _finish_campaign(self, statuses):
         log_entries = []
         counts = {"Success": 0, "Partial": 0, "Failed": 0, "Skipped": 0}
         for index, (_, row) in enumerate(self.contact_df.iterrows(), start=1):
@@ -521,7 +546,7 @@ class WhatsAppBlasterApp:
 
         messagebox.showinfo(
             "Campaign completed",
-            "Success: {Success}\nPartial: {Partial}\nFailed: {Failed}\nSkipped: {Skipped}".format(**counts)
+            "Success: {Success}\\nPartial: {Partial}\\nFailed: {Failed}\\nSkipped: {Skipped}".format(**counts)
         )
 
     def run(self):
