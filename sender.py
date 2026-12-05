@@ -1,4 +1,5 @@
 import mimetypes
+import ctypes
 import os
 import time
 import traceback
@@ -165,6 +166,42 @@ def _select_file_input(driver, wait, attachment_path):
             "avoid routing the image through the sticker/document composer."
         ) from error
 
+
+def _close_windows_file_picker():
+    """Close the native Windows Open dialog after Selenium sets the file input."""
+    if os.name != "nt":
+        return
+
+    try:
+        user32 = ctypes.windll.user32
+        dialog = user32.FindWindowW("#32770", None)
+        if not dialog:
+            print("ℹ️ No Windows file picker dialog is open.")
+            return
+
+        # Bring the native dialog forward and press Escape to dismiss it.
+        user32.SetForegroundWindow(dialog)
+        time.sleep(0.15)
+        user32.keybd_event(0x1B, 0, 0, 0)  # VK_ESCAPE down
+        user32.keybd_event(0x1B, 0, 0x0002, 0)  # VK_ESCAPE up
+
+        for _ in range(20):
+            if not user32.IsWindow(dialog):
+                print("✅ Closed the Windows image file picker.")
+                return
+            time.sleep(0.1)
+
+        # Fallback: ask the still-open common dialog to close.
+        user32.PostMessageW(dialog, 0x0010, 0, 0)  # WM_CLOSE
+        time.sleep(0.2)
+        if not user32.IsWindow(dialog):
+            print("✅ Closed the Windows image file picker.")
+        else:
+            print("⚠️ Windows file picker is still open; it may need to be closed manually.")
+    except Exception as error:
+        print(f"⚠️ Could not automatically close Windows file picker: {error!r}")
+
+
 def send_attachment(driver, attachment_path):
     """Upload a file and send it from WhatsApp's media/document preview."""
     absolute_path = os.path.abspath(attachment_path)
@@ -181,6 +218,9 @@ def send_attachment(driver, attachment_path):
         ).length : 0;
     """)
     file_input.send_keys(absolute_path)
+    # Photos & videos may also open the native Windows file picker.
+    # Selenium sets the input directly; dismiss that leftover dialog afterward.
+    _close_windows_file_picker()
 
     # Wait for WhatsApp's media composer. WhatsApp Web changes its markup
     # frequently; identify the preview outside the chat-history panel and only
