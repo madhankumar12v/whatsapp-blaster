@@ -88,7 +88,11 @@ def get_driver():
 
 
 def _click_attachment_menu(driver, wait, attachment_path):
-    """Open Attach and explicitly choose the image/video menu item."""
+    """Open Attach and explicitly select Photos & videos for image uploads."""
+    mime, _ = mimetypes.guess_type(attachment_path)
+    if not mime or not mime.lower().startswith("image/"):
+        raise ValueError("This attachment flow currently supports image files only.")
+
     attach_candidates = [
         (By.XPATH, "//button[@aria-label='Attach']"),
         (By.XPATH, "//div[@title='Attach']"),
@@ -106,54 +110,41 @@ def _click_attachment_menu(driver, wait, attachment_path):
     else:
         raise RuntimeError(f"Could not open WhatsApp attachment menu: {last_error!r}")
 
-    mime, _ = mimetypes.guess_type(attachment_path)
-    if not mime or not mime.lower().startswith("image/"):
-        raise ValueError("This attachment flow currently supports image files only.")
-
-    # Do not click the Photos & videos menu item: on some WhatsApp Web
-    # builds that click opens the native Windows file picker and leaves it
-    # in front of Chrome. Upload directly through the hidden image/* input
-    # with Selenium send_keys(), which does not open a Windows dialog.
-    print("🖼️ Attach menu opened; locating WhatsApp's hidden image input.")
+    # Select the actual Photos & videos menu item. This is important:
+    # choosing the generic '*' file input can route an image through the
+    # wrong composer (including sticker-style handling).
+    photos_item = WebDriverWait(driver, 12).until(
+        EC.element_to_be_clickable((
+            By.XPATH,
+            "//*[@role='button' or @role='menuitem' or self::button]"
+            "[contains(translate(normalize-space(.),"
+            "'PHOTOS & VIDEOS','photos & videos'),'photos & videos')]"
+        ))
+    )
+    photos_item.click()
+    print("🖼️ Selected WhatsApp Photos & videos.")
 
 
 def _select_file_input(driver, wait, attachment_path):
-    """Find the image-specific hidden input after Photos & videos is selected."""
-    mime, _ = mimetypes.guess_type(attachment_path)
-    mime = (mime or "application/octet-stream").lower()
-    expected_group = mime.split("/", 1)[0]
-
-    def matching_input(current_driver):
+    """Select only an image/* file input; never fall back to generic '*'/document."""
+    def image_input(current_driver):
         inputs = current_driver.find_elements(By.CSS_SELECTOR, "input[type='file']")
-        ranked = []
         for element in inputs:
             try:
-                if not element.is_enabled():
-                    continue
-                accept = (element.get_attribute("accept") or "").lower()
-                score = 0
-                if mime in accept:
-                    score = 3
-                elif expected_group + "/*" in accept:
-                    score = 2
-                elif not accept:
-                    score = 1
-                if score:
-                    ranked.append((score, element))
+                accept = (element.get_attribute("accept") or "").lower().replace(" ", "")
+                if "image/*" in accept:
+                    return element
             except Exception:
                 continue
-        if ranked:
-            ranked.sort(key=lambda item: item[0])
-            return ranked[-1][1]
         return False
 
     try:
-        return WebDriverWait(driver, 12).until(matching_input)
+        return WebDriverWait(driver, 15).until(image_input)
     except TimeoutException as error:
         raise RuntimeError(
-            "WhatsApp's hidden file input was not found after opening Attach. "
-            "No Windows file picker was opened. Please update WhatsApp Web or "
-            "check whether the attachment menu is visible."
+            "WhatsApp did not expose an image/* upload input after Photos & videos "
+            "was selected. The app will not use a generic file input because that "
+            "could send the image through the wrong media flow."
         ) from error
 
 def send_attachment(driver, attachment_path):
