@@ -122,219 +122,269 @@ class WhatsAppBlasterApp:
         return button
 
     def create_ui(self):
-        # Header
-        header = tk.Frame(self.root, bg=self.PANEL, padx=28, pady=18,
-                          highlightthickness=0)
+        # ---------- Top navigation ----------
+        header = tk.Frame(self.root, bg="#10243A", padx=28, pady=16)
         header.grid(row=0, column=0, sticky="ew")
         header.columnconfigure(1, weight=1)
-        brand_mark = tk.Frame(header, bg="#DCFCE7", width=48, height=48)
-        brand_mark.grid(row=0, column=0, rowspan=2, sticky="w", padx=(0, 13))
-        brand_mark.grid_propagate(False)
-        self._label(brand_mark, "M", 22, "#166534", True, bg="#DCFCE7").place(relx=.5, rely=.5, anchor="center")
-        brand = tk.Frame(header, bg=self.PANEL)
+
+        logo = tk.Frame(header, bg="#20B875", width=42, height=42)
+        logo.grid(row=0, column=0, rowspan=2, sticky="w", padx=(0, 12))
+        logo.grid_propagate(False)
+        tk.Label(logo, text="M", bg="#20B875", fg="#062719",
+                 font=("Segoe UI", 21, "bold")).place(relx=.5, rely=.5, anchor="center")
+
+        brand = tk.Frame(header, bg="#10243A")
         brand.grid(row=0, column=1, sticky="w")
-        self._label(brand, "MRSA Campaign Manager", 17, self.TEXT, True, bg=self.PANEL).pack(anchor="w")
-        self._label(brand, "WHATSAPP CAMPAIGNS  ·  CONSENT-FIRST WORKSPACE", 8, self.MUTED, True, bg=self.PANEL).pack(anchor="w", pady=(3, 0))
+        tk.Label(brand, text="MRSA Campaign Manager", bg="#10243A", fg="#FFFFFF",
+                 font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        tk.Label(brand, text="WHATSAPP MESSAGING WORKSPACE", bg="#10243A", fg="#A8BACB",
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(2, 0))
 
-        account = tk.Frame(header, bg=self.PANEL_LIGHT, padx=14, pady=9,
-                           highlightthickness=1, highlightbackground=self.BORDER)
+        account = tk.Frame(header, bg="#1B354E", padx=13, pady=8)
         account.grid(row=0, column=2, rowspan=2, sticky="e")
-        self._label(account, f"Signed in as  {self.name}", 9, self.TEXT, True, bg=self.PANEL_LIGHT).pack(anchor="e")
-        self._label(account, self.user_type.upper(), 8, self.GREEN, True, bg=self.PANEL_LIGHT).pack(anchor="e", pady=(3, 0))
+        tk.Label(account, text=f"{self.name}", bg="#1B354E", fg="#FFFFFF",
+                 font=("Segoe UI", 9, "bold")).pack(anchor="e")
+        tk.Label(account, text=f"{self.user_type.upper()} ACCOUNT  ·  LOCAL SESSION",
+                 bg="#1B354E", fg="#8FE2B8",
+                 font=("Segoe UI", 8, "bold")).pack(anchor="e", pady=(3, 0))
 
-        accent = tk.Frame(self.root, bg=self.GREEN, height=2)
-        accent.grid(row=0, column=0, sticky="sew")
+        # ---------- Main page ----------
+        page = tk.Frame(self.root, bg=self.BG, padx=22, pady=18)
+        page.grid(row=1, column=0, sticky="nsew")
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(2, weight=1)
+        self.root.rowconfigure(1, weight=1)
 
-        # Main two-column workspace
-        body = tk.Frame(self.root, bg=self.BG, padx=24, pady=22)
-        body.grid(row=1, column=0, sticky="nsew")
-        body.columnconfigure(0, weight=5, uniform="workspace")
-        body.columnconfigure(1, weight=4, uniform="workspace")
-        body.rowconfigure(0, weight=1)
+        intro = tk.Frame(page, bg=self.BG)
+        intro.grid(row=0, column=0, sticky="ew", pady=(0, 13))
+        tk.Label(intro, text="Campaign overview", bg=self.BG, fg=self.TEXT,
+                 font=("Segoe UI", 18, "bold")).pack(anchor="w")
+        tk.Label(intro, text="Prepare your audience, compose a message and monitor delivery.",
+                 bg=self.BG, fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(3, 0))
 
-        left = tk.Frame(body, bg=self.BG)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 9))
-        left.rowconfigure(1, weight=1)
-        left.columnconfigure(0, weight=1)
+        # KPI cards
+        kpis = tk.Frame(page, bg=self.BG)
+        kpis.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        for i in range(5):
+            kpis.columnconfigure(i, weight=1, uniform="kpi")
+        self.total_value = self._stat(kpis, "TOTAL CONTACTS", "0", 0, "#1D4ED8")
+        self.optin_value = self._stat(kpis, "OPTED-IN", "0", 1, "#15803D")
+        self.skipped_value = self._stat(kpis, "SKIPPED", "0", 2, "#B45309")
+        self.sent_value = self._stat(kpis, "SUCCESS", "0", 3, "#15803D")
+        self.failed_value = self._stat(kpis, "NEEDS ATTENTION", "0", 4, "#DC2626")
 
-        right = tk.Frame(body, bg=self.BG)
-        right.grid(row=0, column=1, sticky="nsew", padx=(9, 0))
-        right.rowconfigure(3, weight=1)
-        right.columnconfigure(0, weight=1)
+        # Main workspace: audience on left, message and media on right
+        workspace = tk.Frame(page, bg=self.BG)
+        workspace.grid(row=2, column=0, sticky="nsew")
+        workspace.columnconfigure(0, weight=11, uniform="main")
+        workspace.columnconfigure(1, weight=9, uniform="main")
+        workspace.rowconfigure(0, weight=1)
 
-        # Contacts card
-        contacts_card = self._panel(left, 16)
-        contacts_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
-        contacts_card.columnconfigure(0, weight=1)
+        audience = self._panel(workspace, 15)
+        audience.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        audience.columnconfigure(0, weight=1)
+        audience.rowconfigure(3, weight=1)
 
-        top = tk.Frame(contacts_card, bg=self.PANEL)
-        top.grid(row=0, column=0, sticky="ew")
-        top.columnconfigure(0, weight=1)
-        self._label(top, "01  /  AUDIENCE", 10, self.GREEN, True).grid(
-            row=0, column=0, sticky="w"
+        audience_head = tk.Frame(audience, bg=self.PANEL)
+        audience_head.grid(row=0, column=0, sticky="ew")
+        audience_head.columnconfigure(0, weight=1)
+        tk.Label(audience_head, text="Audience", bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
+        self._button(audience_head, "＋ Import contacts", self.upload_contacts,
+                     primary=True, compact=True).grid(row=0, column=1, sticky="e")
+
+        self.contact_file_label = tk.Label(
+            audience, text="No contact file selected", bg=self.PANEL, fg=self.MUTED,
+            font=("Segoe UI", 9), anchor="w"
         )
-        self._button(top, "＋  Import CSV / Excel", self.upload_contacts, primary=True, compact=True).grid(
-            row=0, column=1, sticky="e"
+        self.contact_file_label.grid(row=1, column=0, sticky="ew", pady=(9, 10))
+
+        search_row = tk.Frame(audience, bg=self.PANEL)
+        search_row.grid(row=2, column=0, sticky="ew", pady=(0, 9))
+        search_row.columnconfigure(0, weight=1)
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", lambda *_: self._filter_contacts())
+        search = tk.Entry(
+            search_row, textvariable=self.search_var, bg="#F8FAFC", fg=self.TEXT,
+            insertbackground=self.TEXT, relief="flat", bd=0,
+            font=("Segoe UI", 9), highlightthickness=1,
+            highlightbackground=self.BORDER, highlightcolor=self.GREEN
         )
+        search.grid(row=0, column=0, sticky="ew", ipady=8, padx=(0, 8))
+        tk.Label(search_row, text="Search name / phone", bg=self.PANEL, fg=self.MUTED,
+                 font=("Segoe UI", 8)).grid(row=0, column=1, sticky="e")
 
-        self.contact_file_label = self._label(
-            contacts_card, "No contact file selected", 9, self.MUTED
-        )
-        self.contact_file_label.grid(row=1, column=0, sticky="w", pady=(10, 8))
-
-        stats = tk.Frame(contacts_card, bg=self.PANEL)
-        stats.grid(row=2, column=0, sticky="ew")
-        for i in range(3):
-            stats.columnconfigure(i, weight=1)
-        self.total_value = self._stat(stats, "TOTAL", "0", 0)
-        self.optin_value = self._stat(stats, "OPTED IN", "0", 1, self.GREEN)
-        self.skipped_value = self._stat(stats, "SKIPPED", "0", 2, "#B45309")
-
-        # Table card
-        table_card = self._panel(left, 10)
-        table_card.grid(row=1, column=0, sticky="nsew")
-        table_card.rowconfigure(1, weight=1)
-        table_card.columnconfigure(0, weight=1)
-        self._label(table_card, "CONTACT PREVIEW", 9, self.MUTED, True).grid(
-            row=0, column=0, sticky="w", padx=5, pady=(0, 10)
-        )
-
-        table_wrap = tk.Frame(table_card, bg=self.PANEL)
-        table_wrap.grid(row=1, column=0, sticky="nsew")
+        table_wrap = tk.Frame(audience, bg=self.PANEL)
+        table_wrap.grid(row=3, column=0, sticky="nsew")
         table_wrap.rowconfigure(0, weight=1)
         table_wrap.columnconfigure(0, weight=1)
         self.tree = ttk.Treeview(
             table_wrap, columns=("Name", "Phone", "OptIn"),
-            show="headings", style="App.Treeview", height=13
+            show="headings", style="App.Treeview", height=12
         )
-        for col, width in (("Name", 145), ("Phone", 145), ("OptIn", 75)):
-            self.tree.heading(col, text=col.upper())
-            self.tree.column(col, width=width, anchor="w")
-        scrollbar = ttk.Scrollbar(
-            table_wrap, orient="vertical", command=self.tree.yview,
-            style="App.Vertical.TScrollbar"
-        )
-        self.tree.configure(yscrollcommand=scrollbar.set)
+        self.tree.heading("Name", text="CONTACT NAME")
+        self.tree.heading("Phone", text="PHONE NUMBER")
+        self.tree.heading("OptIn", text="CONSENT")
+        self.tree.column("Name", width=155, minwidth=100, anchor="w")
+        self.tree.column("Phone", width=145, minwidth=110, anchor="w")
+        self.tree.column("OptIn", width=95, minwidth=85, anchor="center")
+        scroll = ttk.Scrollbar(table_wrap, orient="vertical", command=self.tree.yview,
+                               style="App.Vertical.TScrollbar")
+        self.tree.configure(yscrollcommand=scroll.set)
         self.tree.grid(row=0, column=0, sticky="nsew")
-        scrollbar.grid(row=0, column=1, sticky="ns")
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.tree.tag_configure("allowed", foreground="#15803D")
+        self.tree.tag_configure("skipped", foreground="#B45309")
 
-        # Message card
-        message_card = self._panel(right, 16)
-        message_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
-        message_card.columnconfigure(0, weight=1)
-        self._label(message_card, "02  /  MESSAGE COMPOSER", 10, self.GREEN, True).grid(
-            row=0, column=0, sticky="w"
-        )
-        self._label(
-            message_card, "Write the message you want to send to opted-in contacts.",
-            9, self.MUTED
-        ).grid(row=1, column=0, sticky="w", pady=(4, 10))
+        compose_col = tk.Frame(workspace, bg=self.BG)
+        compose_col.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        compose_col.columnconfigure(0, weight=1)
+        compose_col.rowconfigure(0, weight=1)
 
+        composer = self._panel(compose_col, 16)
+        composer.grid(row=0, column=0, sticky="nsew", pady=(0, 12))
+        composer.columnconfigure(0, weight=1)
+        composer.rowconfigure(3, weight=1)
+        tk.Label(composer, text="Message composer", bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
+        tk.Label(composer, text="Your message will be sent to opted-in contacts only.",
+                 bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 9)).grid(
+                     row=1, column=0, sticky="w", pady=(4, 10))
         self.message_box = tk.Text(
-            message_card, height=6, wrap="word",
-            bg="#F8FAFC", fg=self.TEXT, insertbackground=self.TEXT,
-            selectbackground="#DCFCE7", relief="flat", bd=0,
-            font=("Segoe UI", 10), padx=12, pady=10,
-            highlightthickness=1, highlightbackground=self.BORDER,
-            highlightcolor=self.GREEN,
+            composer, height=8, wrap="word", bg="#F8FAFC", fg=self.TEXT,
+            insertbackground=self.TEXT, selectbackground="#DCFCE7",
+            relief="flat", bd=0, font=("Segoe UI", 10),
+            padx=12, pady=11, highlightthickness=1,
+            highlightbackground=self.BORDER, highlightcolor=self.GREEN
         )
-        self.message_box.grid(row=2, column=0, sticky="ew")
-        self.message_box.insert("1.0", "")
+        self.message_box.grid(row=2, column=0, sticky="nsew")
+        self.message_box.bind("<KeyRelease>", self._update_message_count)
+        self.message_box.bind("<<Paste>>", lambda _e: self.root.after(50, self._update_message_count))
+        self.message_box.bind("<<Cut>>", lambda _e: self.root.after(50, self._update_message_count))
 
-        # Attachment card
-        attachment_card = self._panel(right, 16)
-        attachment_card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
-        attachment_card.columnconfigure(0, weight=1)
-        self._label(attachment_card, "03  /  ATTACHMENTS", 10, self.GREEN, True).grid(
-            row=0, column=0, sticky="w"
-        )
-        attachment_row = tk.Frame(attachment_card, bg=self.PANEL)
-        attachment_row.grid(row=1, column=0, sticky="ew", pady=(9, 0))
-        attachment_row.columnconfigure(0, weight=1)
-        self.attachment_label = self._label(
-            attachment_row, "No file attached · optional", 9, self.MUTED
-        )
-        self.attachment_label.grid(row=0, column=0, sticky="w")
-        self._button(
-            attachment_row, "Choose file", self.upload_attachment, compact=True
-        ).grid(row=0, column=1, sticky="e")
+        composer_footer = tk.Frame(composer, bg=self.PANEL)
+        composer_footer.grid(row=3, column=0, sticky="ew", pady=(6, 0))
+        composer_footer.columnconfigure(0, weight=1)
+        tk.Label(composer_footer, text="Tip: Keep your message clear and relevant.",
+                 bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 8)).grid(row=0, column=0, sticky="w")
+        self.message_count_label = tk.Label(composer_footer, text="0 characters",
+                                            bg=self.PANEL, fg=self.MUTED,
+                                            font=("Segoe UI", 8))
+        self.message_count_label.grid(row=0, column=1, sticky="e")
 
-        # Activity card
-        activity_card = self._panel(right, 16)
-        activity_card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
-        activity_card.columnconfigure(0, weight=1)
-        activity_top = tk.Frame(activity_card, bg=self.PANEL)
-        activity_top.grid(row=0, column=0, sticky="ew")
-        activity_top.columnconfigure(0, weight=1)
-        self._label(activity_top, "04  /  DELIVERY MONITOR", 10, self.GREEN, True).grid(
-            row=0, column=0, sticky="w"
+        media = self._panel(compose_col, 15)
+        media.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        media.columnconfigure(0, weight=1)
+        media_top = tk.Frame(media, bg=self.PANEL)
+        media_top.grid(row=0, column=0, sticky="ew")
+        media_top.columnconfigure(0, weight=1)
+        tk.Label(media_top, text="Media attachment", bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 11, "bold")).grid(row=0, column=0, sticky="w")
+        self._button(media_top, "Choose file", self.upload_attachment,
+                     compact=True).grid(row=0, column=1, sticky="e")
+        self.attachment_label = tk.Label(
+            media, text="No attachment selected · optional", bg=self.PANEL,
+            fg=self.MUTED, font=("Segoe UI", 9), anchor="w"
         )
-        self.progress_text = self._label(
-            activity_top, "Ready", 9, self.MUTED, True
-        )
+        self.attachment_label.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+
+        # Delivery monitor and event log
+        monitor = self._panel(page, 15)
+        monitor.grid(row=3, column=0, sticky="ew", pady=(14, 0))
+        monitor.columnconfigure(0, weight=1)
+        monitor_top = tk.Frame(monitor, bg=self.PANEL)
+        monitor_top.grid(row=0, column=0, sticky="ew")
+        monitor_top.columnconfigure(0, weight=1)
+        tk.Label(monitor_top, text="Campaign monitor", bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
+        self.progress_text = tk.Label(monitor_top, text="Ready to launch",
+                                      bg=self.PANEL, fg=self.MUTED,
+                                      font=("Segoe UI", 9, "bold"))
         self.progress_text.grid(row=0, column=1, sticky="e")
         self.progress = ttk.Progressbar(
-            activity_card, style="App.Horizontal.TProgressbar",
+            monitor, style="App.Horizontal.TProgressbar",
             orient="horizontal", mode="determinate", maximum=100
         )
-        self.progress.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        self.progress.grid(row=1, column=0, sticky="ew", pady=(10, 9))
 
-        # Logs card
-        logs_card = self._panel(right, 12)
-        logs_card.grid(row=3, column=0, sticky="nsew", pady=(0, 12))
-        logs_card.rowconfigure(1, weight=1)
-        logs_card.columnconfigure(0, weight=1)
-        self._label(logs_card, "CAMPAIGN ACTIVITY", 9, self.MUTED, True).grid(
-            row=0, column=0, sticky="w", padx=4, pady=(0, 9)
-        )
+        log_header = tk.Frame(monitor, bg=self.PANEL)
+        log_header.grid(row=2, column=0, sticky="ew", pady=(0, 5))
+        tk.Label(log_header, text="ACTIVITY LOG", bg=self.PANEL, fg=self.MUTED,
+                 font=("Segoe UI", 8, "bold")).pack(side="left")
+        tk.Label(log_header, text="Campaign events and report location",
+                 bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 8)).pack(side="right")
         self.log_box = tk.Text(
-            logs_card, height=9, wrap="word", state="disabled",
+            monitor, height=5, wrap="word", state="disabled",
             bg="#F8FAFC", fg="#334155", relief="flat", bd=0,
-            font=("Consolas", 9), padx=10, pady=9,
-            highlightthickness=1, highlightbackground=self.BORDER,
+            font=("Consolas", 9), padx=10, pady=8,
+            highlightthickness=1, highlightbackground=self.BORDER
         )
-        self.log_box.grid(row=1, column=0, sticky="nsew")
-        self.log_box.tag_configure("success", foreground="#16A34A")
+        self.log_box.grid(row=3, column=0, sticky="ew")
+        self.log_box.tag_configure("success", foreground="#15803D")
         self.log_box.tag_configure("warning", foreground="#B45309")
         self.log_box.tag_configure("error", foreground="#DC2626")
 
-        # Footer action area
-        footer = tk.Frame(right, bg=self.BG)
-        footer.grid(row=4, column=0, sticky="ew")
-        footer.columnconfigure(0, weight=1)
-        self._label(
-            footer, "Only contacts with explicit OptIn = Yes are processed.",
-            8, self.MUTED, bg=self.BG
-        ).grid(row=0, column=0, sticky="w")
+        # Persistent action bar
+        actions = tk.Frame(page, bg=self.BG)
+        actions.grid(row=4, column=0, sticky="ew", pady=(12, 0))
+        actions.columnconfigure(0, weight=1)
+        tk.Label(actions, text="CONSENT PROTECTED  ·  Only OptIn = Yes contacts are eligible",
+                 bg=self.BG, fg=self.MUTED, font=("Segoe UI", 8, "bold")).grid(
+                     row=0, column=0, sticky="w")
         self.retry_button = self._button(
-            footer, "↻  Retry failed images", self.retry_images, compact=True
-        )
+            actions, "↻  Retry failed media", self.retry_images, compact=True)
         self.retry_button.grid(row=0, column=1, sticky="e", padx=(0, 8))
         self.retry_button.config(state="disabled")
         self.send_button = self._button(
-            footer, "▶  Start campaign", self.start_blasting, primary=True
-        )
+            actions, "▶  Start campaign", self.start_blasting, primary=True)
         self.send_button.grid(row=0, column=2, sticky="e")
 
-        # Initial log and status
-        self.log("Workspace ready · Import your opted-in audience to begin.")
+        self.log("Workspace ready · Import an opted-in audience to begin.")
 
     def _stat(self, parent, label, value, column, color=None):
-        box = tk.Frame(
-            parent, bg=self.PANEL_LIGHT, padx=11, pady=9,
-            highlightthickness=1, highlightbackground=self.BORDER
-        )
-        box.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 5, 5))
-        tk.Label(
-            box, text=label, bg=self.PANEL_LIGHT, fg=self.MUTED,
-            font=("Segoe UI", 8, "bold")
-        ).pack(anchor="w")
-        value_label = tk.Label(
-            box, text=value, bg=self.PANEL_LIGHT, fg=color or self.TEXT,
-            font=("Segoe UI", 17, "bold")
-        )
-        value_label.pack(anchor="w", pady=(2, 0))
-        return value_label
+        card = tk.Frame(parent, bg=self.PANEL, padx=14, pady=11,
+                        highlightthickness=1, highlightbackground=self.BORDER)
+        card.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 7, 0))
+        tk.Label(card, text=label, bg=self.PANEL, fg=self.MUTED,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        number = tk.Label(card, text=value, bg=self.PANEL, fg=color or self.TEXT,
+                          font=("Segoe UI", 21, "bold"))
+        number.pack(anchor="w", pady=(4, 0))
+        return number
+
+    def _filter_contacts(self):
+        if self.contact_df is None:
+            return
+        query = self.search_var.get().strip().lower()
+        self.tree.delete(*self.tree.get_children())
+        for _, row in self.contact_df.iterrows():
+            name = str(row.get("Name", ""))
+            phone = str(row.get("Phone", ""))
+            consent = str(row.get("OptIn", "")).strip()
+            if query and query not in name.lower() and query not in phone.lower():
+                continue
+            allowed = is_opted_in(consent)
+            self.tree.insert(
+                "", "end",
+                values=(name, phone, "OPTED IN" if allowed else "SKIPPED"),
+                tags=("allowed" if allowed else "skipped",)
+            )
+
+    def _update_message_count(self, _event=None):
+        if hasattr(self, "message_count_label"):
+            count = len(self.message_box.get("1.0", "end-1c"))
+            self.message_count_label.config(text=f"{count:,} characters")
+
+    def _refresh_delivery_kpis(self, statuses=None):
+        statuses = statuses or {}
+        success = sum(1 for result in statuses.values()
+                      if isinstance(result, dict) and result.get("status") == "Success")
+        partial = sum(1 for result in statuses.values()
+                      if isinstance(result, dict) and result.get("status") == "Partial")
+        failed = sum(1 for result in statuses.values()
+                     if isinstance(result, dict) and result.get("status") == "Failed")
+        self.sent_value.config(text=str(success))
+        self.failed_value.config(text=str(failed + partial))
 
     @staticmethod
     def _read_contact_file(file_path):
@@ -368,26 +418,10 @@ class WhatsAppBlasterApp:
             self.last_statuses = {}
             self.last_attachment_path = None
             self._update_retry_button()
-            self.tree.delete(*self.tree.get_children())
-            eligible_count = 0
-
-            for _, row in dataframe.iterrows():
-                opt_in = str(row.get("OptIn", "")).strip()
-                allowed = is_opted_in(opt_in)
-                eligible_count += int(allowed)
-                self.tree.insert(
-                    "", "end",
-                    values=(
-                        row.get("Name", ""),
-                        row.get("Phone", ""),
-                        "YES" if allowed else "NO / SKIP",
-                    ),
-                    tags=("allowed" if allowed else "skipped",),
-                )
-
-            self.tree.tag_configure("allowed", foreground="#16A34A")
-            self.tree.tag_configure("skipped", foreground="#B45309")
+            eligible_count = sum(1 for value in dataframe["OptIn"] if is_opted_in(value))
+            self._filter_contacts()
             skipped = len(dataframe) - eligible_count
+            self._refresh_delivery_kpis({})
             self.total_value.config(text=str(len(dataframe)))
             self.optin_value.config(text=str(eligible_count))
             self.skipped_value.config(text=str(skipped))
@@ -512,6 +546,7 @@ class WhatsAppBlasterApp:
         self.send_button.config(state="normal", text="▶  Start campaign")
         self.last_statuses = statuses or {}
         self.last_attachment_path = self.attachment_path
+        self._refresh_delivery_kpis(self.last_statuses)
         self._update_retry_button()
         self._finish_campaign(self.last_statuses)
 
@@ -585,6 +620,7 @@ class WhatsAppBlasterApp:
             self.log(f"Image retry stopped: {error_text}", "error")
         else:
             self.last_statuses.update(updated)
+            self._refresh_delivery_kpis(self.last_statuses)
             self.log(
                 f"Image-only retry finished · updated {len(updated)} contact(s)",
                 "success",
