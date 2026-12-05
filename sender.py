@@ -433,6 +433,14 @@ def start_whatsapp_blast(file_path, message, attachment_path=None):
         )
         time.sleep(3)
 
+        # Keep the campaign running while Chrome stays out of the way.
+        # Wait until WhatsApp is logged in first so a first-time QR scan is possible.
+        try:
+            driver.minimize_window()
+            print("🪟 Chrome minimized. Campaign will continue in the background.")
+        except WebDriverException as minimize_error:
+            print(f"⚠️ Could not minimize Chrome automatically: {minimize_error!r}")
+
         for index, contact in enumerate(contacts, 1):
             phone = contact["phone"]
             print(f"📤 Sending to {contact['name']} ({phone}) ({index}/{len(contacts)})...")
