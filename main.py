@@ -13,14 +13,14 @@ import logs
 
 
 class WhatsAppBlasterApp:
-    BG = "#080f1c"
-    PANEL = "#101b2d"
-    PANEL_LIGHT = "#17263b"
-    TEXT = "#edf4ff"
-    MUTED = "#91a3bb"
-    GREEN = "#39d98a"
-    GREEN_DARK = "#123b2b"
-    BORDER = "#263850"
+    BG = "#F3F6FA"
+    PANEL = "#FFFFFF"
+    PANEL_LIGHT = "#F8FAFC"
+    TEXT = "#172B4D"
+    MUTED = "#64748B"
+    GREEN = "#16A34A"
+    GREEN_DARK = "#DCFCE7"
+    BORDER = "#E2E8F0"
 
     def __init__(self, root, user_type, name):
         self.root = root
@@ -38,8 +38,8 @@ class WhatsAppBlasterApp:
 
     def _configure_window(self):
         self.root.title("MRSA | WhatsApp Campaign Manager")
-        self.root.geometry("1320x840")
-        self.root.minsize(1080, 700)
+        self.root.geometry("1360x880")
+        self.root.minsize(1120, 740)
         self.root.configure(bg=self.BG)
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(1, weight=1)
@@ -71,8 +71,8 @@ class WhatsAppBlasterApp:
         )
         style.map(
             "App.Treeview",
-            background=[("selected", "#1d4ed8")],
-            foreground=[("selected", "#ffffff")],
+            background=[("selected", "#DCFCE7")],
+            foreground=[("selected", "#166534")],
         )
         style.configure(
             "App.Vertical.TScrollbar",
@@ -83,9 +83,9 @@ class WhatsAppBlasterApp:
         )
         style.configure(
             "App.Horizontal.TProgressbar",
-            troughcolor="#263449",
+            troughcolor="#E2E8F0",
             background=self.GREEN,
-            bordercolor="#263449",
+            bordercolor="#E2E8F0",
             lightcolor=self.GREEN,
             darkcolor=self.GREEN,
             thickness=9,
@@ -107,8 +107,8 @@ class WhatsAppBlasterApp:
 
     def _button(self, parent, text, command, primary=False, compact=False):
         bg = self.GREEN if primary else self.PANEL_LIGHT
-        fg = "#06210f" if primary else self.TEXT
-        hover_bg = "#2ae08b" if primary else "#223852"
+        fg = "#FFFFFF" if primary else self.TEXT
+        hover_bg = "#15803D" if primary else "#EEF2F7"
         button = tk.Button(
             parent, text=text, command=command,
             bg=bg, fg=fg, activebackground=hover_bg,
@@ -127,14 +127,14 @@ class WhatsAppBlasterApp:
                           highlightthickness=0)
         header.grid(row=0, column=0, sticky="ew")
         header.columnconfigure(1, weight=1)
-        brand_mark = tk.Frame(header, bg="#123b2b", width=48, height=48)
+        brand_mark = tk.Frame(header, bg="#DCFCE7", width=48, height=48)
         brand_mark.grid(row=0, column=0, rowspan=2, sticky="w", padx=(0, 13))
         brand_mark.grid_propagate(False)
-        self._label(brand_mark, "M", 22, self.GREEN, True, bg="#123b2b").place(relx=.5, rely=.5, anchor="center")
+        self._label(brand_mark, "M", 22, "#166534", True, bg="#DCFCE7").place(relx=.5, rely=.5, anchor="center")
         brand = tk.Frame(header, bg=self.PANEL)
         brand.grid(row=0, column=1, sticky="w")
         self._label(brand, "MRSA Campaign Manager", 17, self.TEXT, True, bg=self.PANEL).pack(anchor="w")
-        self._label(brand, "WHATSAPP  ·  CONSENT-FIRST WORKSPACE", 8, self.MUTED, True, bg=self.PANEL).pack(anchor="w", pady=(3, 0))
+        self._label(brand, "WHATSAPP CAMPAIGNS  ·  CONSENT-FIRST WORKSPACE", 8, self.MUTED, True, bg=self.PANEL).pack(anchor="w", pady=(3, 0))
 
         account = tk.Frame(header, bg=self.PANEL_LIGHT, padx=14, pady=9,
                            highlightthickness=1, highlightbackground=self.BORDER)
@@ -170,7 +170,7 @@ class WhatsAppBlasterApp:
         top = tk.Frame(contacts_card, bg=self.PANEL)
         top.grid(row=0, column=0, sticky="ew")
         top.columnconfigure(0, weight=1)
-        self._label(top, "01  /  CONTACT AUDIENCE", 10, self.GREEN, True).grid(
+        self._label(top, "01  /  AUDIENCE", 10, self.GREEN, True).grid(
             row=0, column=0, sticky="w"
         )
         self._button(top, "＋  Import CSV / Excel", self.upload_contacts, primary=True, compact=True).grid(
@@ -195,7 +195,7 @@ class WhatsAppBlasterApp:
         table_card.grid(row=1, column=0, sticky="nsew")
         table_card.rowconfigure(1, weight=1)
         table_card.columnconfigure(0, weight=1)
-        self._label(table_card, "AUDIENCE PREVIEW", 9, self.MUTED, True).grid(
+        self._label(table_card, "CONTACT PREVIEW", 9, self.MUTED, True).grid(
             row=0, column=0, sticky="w", padx=5, pady=(0, 10)
         )
 
@@ -222,7 +222,7 @@ class WhatsAppBlasterApp:
         message_card = self._panel(right, 16)
         message_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         message_card.columnconfigure(0, weight=1)
-        self._label(message_card, "02  /  COMPOSE MESSAGE", 10, self.GREEN, True).grid(
+        self._label(message_card, "02  /  MESSAGE COMPOSER", 10, self.GREEN, True).grid(
             row=0, column=0, sticky="w"
         )
         self._label(
@@ -232,8 +232,8 @@ class WhatsAppBlasterApp:
 
         self.message_box = tk.Text(
             message_card, height=6, wrap="word",
-            bg="#0b1627", fg=self.TEXT, insertbackground=self.TEXT,
-            selectbackground="#1d4ed8", relief="flat", bd=0,
+            bg="#F8FAFC", fg=self.TEXT, insertbackground=self.TEXT,
+            selectbackground="#DCFCE7", relief="flat", bd=0,
             font=("Segoe UI", 10), padx=12, pady=10,
             highlightthickness=1, highlightbackground=self.BORDER,
             highlightcolor=self.GREEN,
@@ -245,7 +245,7 @@ class WhatsAppBlasterApp:
         attachment_card = self._panel(right, 16)
         attachment_card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
         attachment_card.columnconfigure(0, weight=1)
-        self._label(attachment_card, "03  /  MEDIA ATTACHMENT", 10, self.GREEN, True).grid(
+        self._label(attachment_card, "03  /  ATTACHMENTS", 10, self.GREEN, True).grid(
             row=0, column=0, sticky="w"
         )
         attachment_row = tk.Frame(attachment_card, bg=self.PANEL)
@@ -266,7 +266,7 @@ class WhatsAppBlasterApp:
         activity_top = tk.Frame(activity_card, bg=self.PANEL)
         activity_top.grid(row=0, column=0, sticky="ew")
         activity_top.columnconfigure(0, weight=1)
-        self._label(activity_top, "04  /  CAMPAIGN MONITOR", 10, self.GREEN, True).grid(
+        self._label(activity_top, "04  /  DELIVERY MONITOR", 10, self.GREEN, True).grid(
             row=0, column=0, sticky="w"
         )
         self.progress_text = self._label(
@@ -284,19 +284,19 @@ class WhatsAppBlasterApp:
         logs_card.grid(row=3, column=0, sticky="nsew", pady=(0, 12))
         logs_card.rowconfigure(1, weight=1)
         logs_card.columnconfigure(0, weight=1)
-        self._label(logs_card, "LIVE ACTIVITY", 9, self.MUTED, True).grid(
+        self._label(logs_card, "CAMPAIGN ACTIVITY", 9, self.MUTED, True).grid(
             row=0, column=0, sticky="w", padx=4, pady=(0, 9)
         )
         self.log_box = tk.Text(
             logs_card, height=9, wrap="word", state="disabled",
-            bg="#08111f", fg="#cbd5e1", relief="flat", bd=0,
+            bg="#F8FAFC", fg="#334155", relief="flat", bd=0,
             font=("Consolas", 9), padx=10, pady=9,
             highlightthickness=1, highlightbackground=self.BORDER,
         )
         self.log_box.grid(row=1, column=0, sticky="nsew")
-        self.log_box.tag_configure("success", foreground="#4ade80")
-        self.log_box.tag_configure("warning", foreground="#fbbf24")
-        self.log_box.tag_configure("error", foreground="#fb7185")
+        self.log_box.tag_configure("success", foreground="#16A34A")
+        self.log_box.tag_configure("warning", foreground="#B45309")
+        self.log_box.tag_configure("error", foreground="#DC2626")
 
         # Footer action area
         footer = tk.Frame(right, bg=self.BG)
@@ -317,7 +317,7 @@ class WhatsAppBlasterApp:
         self.send_button.grid(row=0, column=2, sticky="e")
 
         # Initial log and status
-        self.log("Workspace ready. Import a contact file to begin.")
+        self.log("Workspace ready · Import your opted-in audience to begin.")
 
     def _stat(self, parent, label, value, column, color=None):
         box = tk.Frame(
@@ -385,8 +385,8 @@ class WhatsAppBlasterApp:
                     tags=("allowed" if allowed else "skipped",),
                 )
 
-            self.tree.tag_configure("allowed", foreground="#4ade80")
-            self.tree.tag_configure("skipped", foreground="#fbbf24")
+            self.tree.tag_configure("allowed", foreground="#16A34A")
+            self.tree.tag_configure("skipped", foreground="#B45309")
             skipped = len(dataframe) - eligible_count
             self.total_value.config(text=str(len(dataframe)))
             self.optin_value.config(text=str(eligible_count))
