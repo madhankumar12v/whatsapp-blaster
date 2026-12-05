@@ -1,6 +1,5 @@
 import os
 import re
-import sys
 import time
 
 from selenium.webdriver.common.by import By
@@ -14,7 +13,7 @@ def main():
     print("MRSA WhatsApp attachment-only test")
     print("This test sends NO text message.")
     phone = input("Enter your own WhatsApp number with country code (digits only): ").strip()
-    phone = re.sub(r"\\D", "", phone)
+    phone = re.sub(r"\D", "", phone)
     if not 8 <= len(phone) <= 15:
         print("Invalid phone number. Include country code, e.g. 91XXXXXXXXXX.")
         return
