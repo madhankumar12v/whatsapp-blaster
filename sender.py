@@ -1,5 +1,7 @@
+import mimetypes
 import os
 import time
+import traceback
 from urllib.parse import quote
 
 import pandas as pd
@@ -7,160 +9,256 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.chrome.options import Options
-from selenium.common.exceptions import WebDriverException, TimeoutException
+from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
 
-def get_driver():
-    """Start Chrome with this project's ChromeDriver and existing WhatsApp profile."""
-    chrome_options = Options()
-    chrome_options.add_argument("--no-sandbox")
-    chrome_options.add_argument("--disable-dev-shm-usage")
-    chrome_options.add_argument("--disable-extensions")
-    chrome_options.add_argument("--disable-gpu")
-    chrome_options.add_argument("--start-maximized")
+OPT_IN_VALUES = {"yes", "y", "true", "1", "opt-in", "opted-in", "opted in"}
 
-    profile_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chrome-data")
-    chrome_options.add_argument(f"--user-data-dir={profile_path}")
 
-    driver_path = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "chromedriver.exe",
-    )
-
-    if not os.path.isfile(driver_path):
-        raise FileNotFoundError(
-            f"Project ChromeDriver was not found: {driver_path}"
-        )
-
-    try:
-        service = Service(executable_path=driver_path)
-        driver = webdriver.Chrome(service=service, options=chrome_options)
-        print(f"✅ Chrome started with project ChromeDriver: {driver_path}")
-        return driver
-    except WebDriverException as error:
-        print(f"❌ Chrome startup error: {error}")
-        raise
+def is_opted_in(value):
+    """Only explicit affirmative consent values are eligible for messaging."""
+    return str(value).strip().lower() in OPT_IN_VALUES
 
 
 def load_contacts(file_path):
-    """Load phone numbers from a CSV or Excel file."""
+    """Load and validate contacts; return only contacts with explicit OptIn consent."""
+    if not file_path or not os.path.isfile(file_path):
+        raise FileNotFoundError(f"Contact file not found: {file_path}")
+
     print(f"📄 Loading contacts from file: {file_path}")
     extension = os.path.splitext(file_path)[1].lower()
-
     if extension == ".csv":
-        dataframe = pd.read_csv(file_path, dtype={"Phone": str})
+        dataframe = pd.read_csv(file_path, dtype=str, keep_default_na=False)
     elif extension in (".xls", ".xlsx"):
-        dataframe = pd.read_excel(file_path, dtype={"Phone": str})
+        dataframe = pd.read_excel(file_path, dtype=str, keep_default_na=False)
     else:
-        raise ValueError("Unsupported file format. Please use .csv or .xlsx")
+        raise ValueError("Unsupported file format. Please use .csv, .xls or .xlsx.")
 
-    if "Phone" not in dataframe.columns:
-        raise ValueError("Contact file must contain a 'Phone' column")
+    required = {"Name", "Phone", "OptIn"}
+    missing = required.difference(dataframe.columns)
+    if missing:
+        raise ValueError("Contact file must contain these columns: Name, Phone, OptIn.")
 
-    phones = dataframe["Phone"].dropna().astype(str).str.strip().tolist()
-    phones = [phone for phone in phones if phone]
-    print(f"✅ Loaded {len(phones)} contacts.")
-    return phones
+    eligible = []
+    skipped = 0
+    for _, row in dataframe.iterrows():
+        name = str(row.get("Name", "")).strip()
+        phone = str(row.get("Phone", "")).strip()
+        if not is_opted_in(row.get("OptIn", "")):
+            skipped += 1
+            continue
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        if not name or len(digits) < 8 or len(digits) > 15:
+            print(f"⚠️ Skipping opted-in row with invalid name/phone: {name!r}, {phone!r}")
+            skipped += 1
+            continue
+        eligible.append({"name": name, "phone": digits})
+
+    print(f"✅ Eligible opted-in contacts: {len(eligible)} | Skipped: {skipped}")
+    return eligible
+
+
+def get_driver():
+    """Start Chrome with this project's ChromeDriver and existing WhatsApp profile."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    driver_path = os.path.join(base_dir, "chromedriver.exe")
+    profile_path = os.path.join(base_dir, "chrome-data")
+
+    if not os.path.isfile(driver_path):
+        raise FileNotFoundError(f"Project ChromeDriver was not found: {driver_path}")
+
+    options = Options()
+    options.add_argument("--no-sandbox")
+    options.add_argument("--disable-dev-shm-usage")
+    options.add_argument("--disable-extensions")
+    options.add_argument("--disable-gpu")
+    options.add_argument("--start-maximized")
+    options.add_argument(f"--user-data-dir={profile_path}")
+
+    try:
+        driver = webdriver.Chrome(
+            service=Service(executable_path=driver_path),
+            options=options,
+        )
+        print(f"✅ Chrome started with project ChromeDriver: {driver_path}")
+        return driver
+    except WebDriverException as error:
+        print(f"❌ Chrome startup error: {error!r}")
+        raise
+
+
+def _click_attachment_menu(driver, wait, attachment_path):
+    """Open WhatsApp's attachment menu and choose the appropriate upload type."""
+    attach_candidates = [
+        (By.XPATH, "//button[@aria-label='Attach']"),
+        (By.XPATH, "//div[@title='Attach']"),
+        (By.XPATH, "//*[@data-icon='plus-rounded']/ancestor::button"),
+        (By.XPATH, "//*[@data-icon='plus']/ancestor::button"),
+    ]
+    last_error = None
+    for locator in attach_candidates:
+        try:
+            element = WebDriverWait(driver, 8).until(EC.element_to_be_clickable(locator))
+            element.click()
+            break
+        except Exception as error:
+            last_error = error
+    else:
+        raise RuntimeError(f"Could not open WhatsApp attachment menu: {last_error!r}")
+
+    extension = os.path.splitext(attachment_path)[1].lower()
+    is_image = extension in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
+    menu_labels = (
+        ["Photos", "Photos & videos", "Photos and videos"]
+        if is_image else ["Document"]
+    )
+    for label in menu_labels:
+        try:
+            item = WebDriverWait(driver, 3).until(
+                EC.element_to_be_clickable((
+                    By.XPATH,
+                    f"//*[self::span or self::div][normalize-space()='{label}']"
+                    " | //*[@aria-label='" + label + "']"
+                ))
+            )
+            item.click()
+            return
+        except Exception:
+            pass
+    # Some WhatsApp versions open the file picker immediately or expose inputs
+    # without a separately clickable menu item.
+
+
+def _select_file_input(driver, wait, attachment_path):
+    """Select the file input whose accept filter best matches the attachment."""
+    inputs = wait.until(
+        lambda d: [el for el in d.find_elements(By.CSS_SELECTOR, "input[type='file']") if el.is_enabled()]
+    )
+    if not inputs:
+        raise RuntimeError("WhatsApp did not expose a file upload input.")
+
+    mime, _ = mimetypes.guess_type(attachment_path)
+    mime = mime or "application/octet-stream"
+    for element in inputs:
+        accept = (element.get_attribute("accept") or "").lower()
+        if accept and (mime in accept or mime.split("/")[0] + "/*" in accept):
+            return element
+    return inputs[-1]
+
+
+def send_attachment(driver, attachment_path):
+    """Upload a file and send it from WhatsApp's media/document preview."""
+    absolute_path = os.path.abspath(attachment_path)
+    if not os.path.isfile(absolute_path):
+        raise FileNotFoundError(f"Attachment file does not exist: {absolute_path}")
+
+    wait = WebDriverWait(driver, 25)
+    _click_attachment_menu(driver, wait, absolute_path)
+    file_input = _select_file_input(driver, wait, absolute_path)
+    file_input.send_keys(absolute_path)
+
+    # Wait for WhatsApp's preview dialog and scope the send control to it.
+    preview_wait = WebDriverWait(driver, 35)
+    send_locators = [
+        (By.XPATH, "//*[@role='dialog']//button[@aria-label='Send']"),
+        (By.XPATH, "//*[@role='dialog']//*[@data-icon='send']/ancestor::button"),
+        (By.XPATH, "//button[@aria-label='Send']"),
+        (By.XPATH, "//*[@data-icon='send']/ancestor::button"),
+    ]
+    last_error = None
+    for locator in send_locators:
+        try:
+            button = preview_wait.until(EC.element_to_be_clickable(locator))
+            button.click()
+            return
+        except Exception as error:
+            last_error = error
+    raise RuntimeError(f"Preview send button was not available: {last_error!r}")
 
 
 def send_message(driver, phone_number, message, attachment_path=None):
-    """Send a message and optionally an attachment; return whether text was sent."""
+    """Send text and optional attachment; return separate delivery statuses."""
+    result = {
+        "text": "Failed",
+        "attachment": "Not requested" if not attachment_path else "Failed",
+        "status": "Failed",
+        "detail": "",
+    }
     try:
         encoded_message = quote(message, safe="")
-        url = (
-            "https://web.whatsapp.com/send"
-            f"?phone={phone_number}&text={encoded_message}"
-        )
+        url = f"https://web.whatsapp.com/send?phone={phone_number}&text={encoded_message}"
         driver.get(url)
         print(f"🌐 Opening chat with {phone_number}...")
 
-        wait = WebDriverWait(driver, 30)
+        wait = WebDriverWait(driver, 40)
         send_button = wait.until(
-            EC.element_to_be_clickable(
-                (By.XPATH, "//button[@aria-label='Send']")
-            )
+            EC.element_to_be_clickable((By.XPATH, "//button[@aria-label='Send']"))
         )
         send_button.click()
+        result["text"] = "Sent"
         print(f"✅ Text message sent to {phone_number}")
 
         if attachment_path:
-            absolute_attachment = os.path.abspath(attachment_path)
-            if not os.path.isfile(absolute_attachment):
-                print(f"❌ Attachment file does not exist: {absolute_attachment}")
-                return True
-
             try:
-                print(f"📎 Attaching file: {absolute_attachment}")
-                attach_icon = wait.until(
-                    EC.element_to_be_clickable((By.XPATH, "//div[@title='Attach']"))
-                )
-                attach_icon.click()
-
-                file_input = wait.until(
-                    EC.presence_of_element_located(
-                        (By.CSS_SELECTOR, "input[type='file']")
-                    )
-                )
-                file_input.send_keys(absolute_attachment)
-
-                send_attachment_button = wait.until(
-                    EC.element_to_be_clickable(
-                        (By.XPATH, "//span[@data-icon='send']")
-                    )
-                )
-                send_attachment_button.click()
-                print(f"📎 Attachment sent to {phone_number}")
+                print(f"📎 Attaching file: {os.path.abspath(attachment_path)}")
+                send_attachment(driver, attachment_path)
+                result["attachment"] = "Sent"
+                print(f"✅ Attachment sent to {phone_number}")
             except Exception as attachment_error:
-                print(
-                    f"⚠️ Text was sent, but attachment failed for "
-                    f"{phone_number}: {attachment_error}"
-                )
+                result["attachment"] = "Failed"
+                result["detail"] = repr(attachment_error)
+                print(f"⚠️ Text sent, attachment failed for {phone_number}: {attachment_error!r}")
+                traceback.print_exc()
 
+        result["status"] = (
+            "Success" if result["text"] == "Sent" and result["attachment"] != "Failed"
+            else "Partial" if result["text"] == "Sent"
+            else "Failed"
+        )
         time.sleep(2)
-        return True
+        return result
 
-    except TimeoutException:
-        print(f"⚠️ Send button was not available for {phone_number}.")
-        return False
+    except TimeoutException as error:
+        result["detail"] = f"Timed out waiting for WhatsApp: {error!r}"
+        print(f"⚠️ WhatsApp send timed out for {phone_number}: {error!r}")
+        return result
     except Exception as error:
-        print(f"❌ Error sending to {phone_number}: {error}")
-        return False
+        result["detail"] = repr(error)
+        print(f"❌ Error sending to {phone_number}: {error!r}")
+        traceback.print_exc()
+        return result
 
 
 def start_whatsapp_blast(file_path, message, attachment_path=None):
-    """Send to the supplied contact list and return a per-phone status dictionary."""
+    """Send only to explicitly opted-in contacts and return detailed statuses."""
     print("🚀 Starting WhatsApp Blaster...")
-
-    phones = load_contacts(file_path)
-    if not phones:
-        print("❌ No valid contacts found!")
+    contacts = load_contacts(file_path)
+    if not contacts:
+        print("⚠️ No explicitly opted-in, valid contacts found. Nothing was sent.")
         return {}
 
-    driver = get_driver()
-    status_dict = {}
+    if attachment_path and not os.path.isfile(attachment_path):
+        raise FileNotFoundError(f"Attachment file not found: {attachment_path}")
 
+    driver = get_driver()
+    statuses = {}
     try:
         driver.get("https://web.whatsapp.com")
-        print("🕒 If required, scan the WhatsApp Web QR code and wait for chats to load.")
-        time.sleep(25)
+        print("🕒 If required, scan the QR code and wait for WhatsApp Web to load.")
+        WebDriverWait(driver, 120).until(
+            lambda d: "web.whatsapp.com" in d.current_url
+        )
+        time.sleep(5)
 
-        for index, phone in enumerate(phones, 1):
-            print(f"📤 Sending to {phone} ({index}/{len(phones)})...")
-            success = send_message(driver, phone, message, attachment_path)
-            status_dict[phone] = "Success" if success else "Failed"
+        for index, contact in enumerate(contacts, 1):
+            phone = contact["phone"]
+            print(f"📤 Sending to {contact['name']} ({phone}) ({index}/{len(contacts)})...")
+            statuses[phone] = send_message(driver, phone, message, attachment_path)
+            print(f"📋 {index}/{len(contacts)}: {statuses[phone]['status']}")
 
-            if success:
-                print(f"✅ {index}/{len(phones)} complete")
-            else:
-                print(f"❌ {index}/{len(phones)} failed")
-
-        print("🎉 Blasting completed!")
-        return status_dict
-
+        print("🎉 Sending process completed.")
+        return statuses
     finally:
         driver.quit()
-
-
-# Use only for contacts who have explicitly agreed to receive your messages.
