@@ -88,7 +88,7 @@ def get_driver():
 
 
 def _click_attachment_menu(driver, wait, attachment_path):
-    """Open WhatsApp's attachment menu and choose the appropriate upload type."""
+    """Open WhatsApp's attach menu without opening the native Windows file picker."""
     attach_candidates = [
         (By.XPATH, "//button[@aria-label='Attach']"),
         (By.XPATH, "//div[@title='Attach']"),
@@ -100,51 +100,50 @@ def _click_attachment_menu(driver, wait, attachment_path):
         try:
             element = WebDriverWait(driver, 8).until(EC.element_to_be_clickable(locator))
             element.click()
-            break
+            return
         except Exception as error:
             last_error = error
-    else:
-        raise RuntimeError(f"Could not open WhatsApp attachment menu: {last_error!r}")
-
-    extension = os.path.splitext(attachment_path)[1].lower()
-    is_image = extension in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
-    menu_labels = (
-        ["Photos", "Photos & videos", "Photos and videos"]
-        if is_image else ["Document"]
-    )
-    for label in menu_labels:
-        try:
-            item = WebDriverWait(driver, 3).until(
-                EC.element_to_be_clickable((
-                    By.XPATH,
-                    f"//*[self::span or self::div][normalize-space()='{label}']"
-                    " | //*[@aria-label='" + label + "']"
-                ))
-            )
-            item.click()
-            return
-        except Exception:
-            pass
-    # Some WhatsApp versions open the file picker immediately or expose inputs
-    # without a separately clickable menu item.
+    raise RuntimeError(f"Could not open WhatsApp attachment menu: {last_error!r}")
 
 
 def _select_file_input(driver, wait, attachment_path):
-    """Select the file input whose accept filter best matches the attachment."""
-    inputs = wait.until(
-        lambda d: [el for el in d.find_elements(By.CSS_SELECTOR, "input[type='file']") if el.is_enabled()]
-    )
-    if not inputs:
-        raise RuntimeError("WhatsApp did not expose a file upload input.")
-
+    """Find WhatsApp's hidden file input; never click Photos/Document (that opens a dialog)."""
     mime, _ = mimetypes.guess_type(attachment_path)
-    mime = mime or "application/octet-stream"
-    for element in inputs:
-        accept = (element.get_attribute("accept") or "").lower()
-        if accept and (mime in accept or mime.split("/")[0] + "/*" in accept):
-            return element
-    return inputs[-1]
+    mime = (mime or "application/octet-stream").lower()
+    expected_group = mime.split("/", 1)[0]
 
+    def matching_input(current_driver):
+        inputs = current_driver.find_elements(By.CSS_SELECTOR, "input[type='file']")
+        ranked = []
+        for element in inputs:
+            try:
+                if not element.is_enabled():
+                    continue
+                accept = (element.get_attribute("accept") or "").lower()
+                score = 0
+                if mime in accept:
+                    score = 3
+                elif expected_group + "/*" in accept:
+                    score = 2
+                elif not accept:
+                    score = 1
+                if score:
+                    ranked.append((score, element))
+            except Exception:
+                continue
+        if ranked:
+            ranked.sort(key=lambda item: item[0])
+            return ranked[-1][1]
+        return False
+
+    try:
+        return WebDriverWait(driver, 12).until(matching_input)
+    except TimeoutException as error:
+        raise RuntimeError(
+            "WhatsApp's hidden file input was not found after opening Attach. "
+            "No Windows file picker was opened. Please update WhatsApp Web or "
+            "check whether the attachment menu is visible."
+        ) from error
 
 def send_attachment(driver, attachment_path):
     """Upload a file and send it from WhatsApp's media/document preview."""
@@ -157,32 +156,49 @@ def send_attachment(driver, attachment_path):
     file_input = _select_file_input(driver, wait, absolute_path)
     file_input.send_keys(absolute_path)
 
-    # WhatsApp Web changes its preview markup periodically. In some versions
-    # the preview Send control is a div/role=button or an icon rather than a
-    # native button inside a role=dialog. Find visible Send controls in one
-    # wait instead of timing out separately on several obsolete selectors.
-    def visible_send_control(current_driver):
-        candidates = current_driver.find_elements(
+    # Upload directly through the hidden file input. This avoids the Windows
+    # Open dialog entirely. Wait for a media-preview-specific Send control;
+    # never fall back to the ordinary chat composer Send button.
+    def visible_preview_send_control(current_driver):
+        preview_roots = current_driver.find_elements(
             By.XPATH,
-            "//*[@data-testid='send' or @aria-label='Send' or @data-icon='send']"
+            "//*[@role='dialog' or "
+            "contains(@data-testid,'media') or "
+            "contains(@data-testid,'preview') or "
+            "contains(@class,'media-viewer') or "
+            "contains(@class,'media-attachment')]"
         )
-        for candidate in reversed(candidates):
+        for root in reversed(preview_roots):
             try:
-                if candidate.is_displayed() and candidate.is_enabled():
-                    return candidate
+                if not root.is_displayed():
+                    continue
+                candidates = root.find_elements(
+                    By.XPATH,
+                    ".//*[@data-testid='send' or @aria-label='Send' or @data-icon='send' "
+                    "or @role='button']["
+                    "(@data-testid='send' or @aria-label='Send' or @data-icon='send')]"
+                )
+                for candidate in reversed(candidates):
+                    try:
+                        if candidate.is_displayed() and candidate.is_enabled():
+                            return candidate
+                    except Exception:
+                        continue
             except Exception:
                 continue
         return False
 
     try:
-        send_control = WebDriverWait(driver, 35).until(visible_send_control)
+        print("⏳ Waiting for WhatsApp attachment preview...")
+        send_control = WebDriverWait(driver, 35).until(visible_preview_send_control)
         send_control.click()
         print("✅ WhatsApp attachment preview Send control clicked.")
         return
     except Exception as error:
         raise RuntimeError(
-            "WhatsApp attachment preview appeared, but no visible Send control "
-            f"could be clicked: {error!r}"
+            "The file was submitted to WhatsApp, but a preview-specific Send "
+            "control was not detected. The ordinary chat Send button was not "
+            f"clicked. Check the preview manually: {error!r}"
         ) from error
 
 
