@@ -1016,8 +1016,10 @@ class WhatsAppBlasterApp:
 
             # Existing CSV files may only contain OptIn. Keep compatibility,
             # but clearly warn when the source/date of permission is not recorded.
-            source = str(row.get("ConsentSource", "")).strip() if has_source else ""
-            consent_date = str(row.get("ConsentDate", "")).strip() if has_date else ""
+            source_value = row.get("ConsentSource", "") if has_source else ""
+            date_value = row.get("ConsentDate", "") if has_date else ""
+            source = "" if pd.isna(source_value) else str(source_value).strip()
+            consent_date = "" if pd.isna(date_value) else str(date_value).strip()
             if not source or not consent_date:
                 missing_evidence += 1
 
