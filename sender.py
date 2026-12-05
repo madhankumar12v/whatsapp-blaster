@@ -251,8 +251,8 @@ def send_attachment(driver, attachment_path):
                 if (!panel) return false;
                 return panel.querySelectorAll(
                     '[data-testid="image-thumb"], [data-testid="media-url-provider"]'
-                ).length > baseline_media_count;
-            """)
+                ).length > arguments[0];
+            """, baseline_media_count)
         WebDriverWait(driver, 20).until(media_message_appeared)
         print("✅ WhatsApp shows image media in the chat history.")
         return
