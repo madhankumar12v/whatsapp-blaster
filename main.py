@@ -42,8 +42,10 @@ class WhatsAppBlasterApp:
         self.root.geometry("1360x880")
         self.root.minsize(1120, 740)
         self.root.configure(bg=self.BG)
-        self.root.columnconfigure(0, weight=1)
+        self.root.columnconfigure(0, weight=0, minsize=196)
+        self.root.columnconfigure(1, weight=1)
         self.root.rowconfigure(1, weight=1)
+        self.root.rowconfigure(2, weight=0)
 
     def _configure_styles(self):
         style = ttk.Style()
@@ -125,7 +127,7 @@ class WhatsAppBlasterApp:
     def create_ui(self):
         # ---------- Top navigation ----------
         header = tk.Frame(self.root, bg="#10243A", padx=28, pady=16)
-        header.grid(row=0, column=0, sticky="ew")
+        header.grid(row=0, column=0, columnspan=2, sticky="ew")
         header.columnconfigure(1, weight=1)
 
         logo = tk.Frame(header, bg="#20B875", width=42, height=42)
@@ -150,11 +152,61 @@ class WhatsAppBlasterApp:
                  font=("Segoe UI", 8, "bold")).pack(anchor="e", pady=(3, 0))
 
         # ---------- Main page ----------
+        # ---------- SaaS-style workspace shell ----------
+        sidebar = tk.Frame(self.root, bg="#10243A", padx=14, pady=18,
+                           highlightthickness=0)
+        sidebar.grid(row=1, column=0, sticky="nsew")
+        sidebar.grid_propagate(False)
+        sidebar.configure(width=196)
+        sidebar.columnconfigure(0, weight=1)
+
+        tk.Label(sidebar, text="WORKSPACE", bg="#10243A", fg="#8FA6BB",
+                 font=("Segoe UI", 8, "bold")).grid(
+                     row=0, column=0, sticky="w", padx=8, pady=(2, 12))
+        self._sidebar_button(sidebar, "▦   Overview", lambda: self._focus_section("overview"), 1, active=True)
+        self._sidebar_button(sidebar, "♙   Contacts", lambda: self._focus_section("contacts"), 2)
+        self._sidebar_button(sidebar, "✎   Message composer", lambda: self._focus_section("composer"), 3)
+        self._sidebar_button(sidebar, "◷   Campaign activity", lambda: self._focus_section("activity"), 4)
+
+        tk.Frame(sidebar, bg="#294158", height=1).grid(
+            row=5, column=0, sticky="ew", padx=7, pady=(18, 14))
+        tk.Label(sidebar, text="CAMPAIGN SAFETY", bg="#10243A", fg="#8FA6BB",
+                 font=("Segoe UI", 8, "bold")).grid(
+                     row=6, column=0, sticky="w", padx=8, pady=(0, 8))
+        safety = tk.Frame(sidebar, bg="#19364D", padx=11, pady=10)
+        safety.grid(row=7, column=0, sticky="ew", padx=3)
+        tk.Label(safety, text="✓  Consent protected", bg="#19364D",
+                 fg="#8FE2B8", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(safety, text="Only contacts marked\nOptIn = Yes are eligible.",
+                 bg="#19364D", fg="#C0CFDC", justify="left",
+                 font=("Segoe UI", 8)).pack(anchor="w", pady=(5, 0))
+
+        tk.Frame(sidebar, bg="#294158", height=1).grid(
+            row=8, column=0, sticky="ew", padx=7, pady=(18, 12))
+        tk.Label(sidebar, text="MRSA DESKTOP", bg="#10243A", fg="#8FE2B8",
+                 font=("Segoe UI", 8, "bold")).grid(
+                     row=9, column=0, sticky="w", padx=8)
+        tk.Label(sidebar, text="Local workspace edition",
+                 bg="#10243A", fg="#8FA6BB",
+                 font=("Segoe UI", 8)).grid(
+                     row=10, column=0, sticky="w", padx=8, pady=(4, 0))
+
         page = tk.Frame(self.root, bg=self.BG, padx=22, pady=18)
-        page.grid(row=1, column=0, sticky="nsew")
+        page.grid(row=1, column=1, sticky="nsew")
         page.columnconfigure(0, weight=1)
         page.rowconfigure(2, weight=1)
-        self.root.rowconfigure(1, weight=1)
+
+        # Persistent footer status bar
+        statusbar = tk.Frame(self.root, bg="#FFFFFF", padx=18, pady=7,
+                             highlightthickness=1, highlightbackground=self.BORDER)
+        statusbar.grid(row=2, column=0, columnspan=2, sticky="ew")
+        statusbar.columnconfigure(0, weight=1)
+        tk.Label(statusbar, text="●  LOCAL SESSION",
+                 bg="#FFFFFF", fg="#15803D",
+                 font=("Segoe UI", 8, "bold")).grid(row=0, column=0, sticky="w")
+        tk.Label(statusbar, text="MRSA Campaign Manager  ·  Desktop edition",
+                 bg="#FFFFFF", fg=self.MUTED,
+                 font=("Segoe UI", 8)).grid(row=0, column=1, sticky="e")
 
         # ---------- Dashboard welcome and WhatsApp session status ----------
         intro = tk.Frame(page, bg=self.PANEL, padx=20, pady=15,
@@ -405,6 +457,36 @@ class WhatsAppBlasterApp:
         self.send_button.grid(row=0, column=2, sticky="e")
 
         self.log("Workspace ready · Import an opted-in audience to begin.")
+        self.root.after(250, lambda: self._focus_section("overview"))
+
+    def _sidebar_button(self, parent, text, command, row, active=False):
+        normal_bg = "#1B354E" if active else "#10243A"
+        normal_fg = "#FFFFFF" if active else "#C0CFDC"
+        button = tk.Button(
+            parent, text=text, command=command, anchor="w",
+            bg=normal_bg, fg=normal_fg, activebackground="#24445F",
+            activeforeground="#FFFFFF", relief="flat", bd=0,
+            cursor="hand2", padx=12, pady=10,
+            font=("Segoe UI", 9, "bold" if active else "normal")
+        )
+        button.grid(row=row, column=0, sticky="ew", pady=2, padx=2)
+        button.bind("<Enter>", lambda _e: button.config(bg="#1B354E"))
+        button.bind("<Leave>", lambda _e: button.config(bg=normal_bg))
+        return button
+
+    def _focus_section(self, section):
+        targets = {
+            "overview": getattr(self, "send_button", None),
+            "contacts": getattr(self, "tree", None),
+            "composer": getattr(self, "message_box", None),
+            "activity": getattr(self, "log_box", None),
+        }
+        target = targets.get(section)
+        if target is not None:
+            try:
+                target.focus_set()
+            except tk.TclError:
+                pass
 
     def _stat(self, parent, label, value, column, color=None):
         accent = color or self.GREEN
