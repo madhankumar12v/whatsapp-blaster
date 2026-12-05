@@ -29,7 +29,7 @@ class WhatsAppBlasterApp:
         self.name = name
         self.contact_df = None
         self.file_path = None
-        self.attachment_path = None
+        self.attachment_paths = []
         self.campaign_queue = queue.Queue()
         self.last_statuses = {}
         self.last_attachment_path = None
@@ -427,10 +427,12 @@ class WhatsAppBlasterApp:
         media_top.columnconfigure(0, weight=1)
         tk.Label(media_top, text="Media attachment", bg=self.PANEL, fg=self.TEXT,
                  font=("Segoe UI", 11, "bold")).grid(row=0, column=0, sticky="w")
-        self._button(media_top, "Choose file", self.upload_attachment,
+        self._button(media_top, "＋ Add images", self.upload_attachment,
                      compact=True).grid(row=0, column=1, sticky="e")
+        self._button(media_top, "Clear", self.clear_attachments,
+                     compact=True).grid(row=0, column=2, sticky="e", padx=(6, 0))
         self.attachment_label = tk.Label(
-            media, text="No attachment selected · optional", bg=self.PANEL,
+            media, text="No images selected · optional", bg=self.PANEL,
             fg=self.MUTED, font=("Segoe UI", 9), anchor="w"
         )
         self.attachment_label.grid(row=1, column=0, sticky="ew", pady=(8, 0))
@@ -950,22 +952,29 @@ class WhatsAppBlasterApp:
             messagebox.showerror("Contact file error", str(error))
 
     def upload_attachment(self):
-        attachment_file = filedialog.askopenfilename(
-            filetypes=[
-                ("Images", "*.jpg *.jpeg *.png *.gif *.webp *.bmp"),
-                ("Documents", "*.pdf *.doc *.docx *.xls *.xlsx *.txt"),
-                ("All files", "*.*"),
-            ]
+        selected = filedialog.askopenfilenames(
+            title="Choose one or more images",
+            filetypes=[("Images", "*.jpg *.jpeg *.png *.gif *.webp *.bmp"), ("All files", "*.*")],
         )
-        if attachment_file:
-            self.attachment_path = attachment_file
+        if selected:
+            added = [path for path in selected if path not in self.attachment_paths]
+            self.attachment_paths.extend(added)
             self.last_statuses = {}
             self.last_attachment_path = None
             self._update_retry_button()
+            names = [os.path.basename(path) for path in self.attachment_paths]
             self.attachment_label.config(
-                text=os.path.basename(attachment_file), fg=self.GREEN
+                text=f"Selected images ({len(names)}): " + ", ".join(names), fg=self.GREEN
             )
-            self.log(f"Attachment selected: {os.path.basename(attachment_file)}")
+            self.log(f"Selected {len(added)} new image(s) · {len(names)} total")
+
+    def clear_attachments(self):
+        self.attachment_paths = []
+        self.last_statuses = {}
+        self.last_attachment_path = None
+        self._update_retry_button()
+        self.attachment_label.config(text="No images selected · optional", fg=self.MUTED)
+        self.log("All selected images cleared.")
 
     def log(self, message, level="info"):
         self.log_box.configure(state="normal")
@@ -1064,8 +1073,13 @@ class WhatsAppBlasterApp:
                 "You have unsaved contact changes. Click Save changes before starting a campaign."
             )
             return
-        if self.attachment_path and not os.path.isfile(self.attachment_path):
-            messagebox.showerror("Attachment missing", "The selected attachment no longer exists.")
+        missing_attachments = [path for path in self.attachment_paths if not os.path.isfile(path)]
+        if missing_attachments:
+            messagebox.showerror(
+                "Image missing",
+                "One or more selected images no longer exist:\n" +
+                "\n".join(os.path.basename(path) for path in missing_attachments)
+            )
             return
 
         safety = self._campaign_safety_check()
@@ -1139,7 +1153,7 @@ class WhatsAppBlasterApp:
         def campaign_worker():
             try:
                 statuses = start_whatsapp_blast(
-                    self.file_path, message, self.attachment_path,
+                    self.file_path, message, self.attachment_paths,
                     progress_callback=lambda event: self.campaign_queue.put(("progress", event))
                 ) or {}
                 self.campaign_queue.put(("done", statuses, None))
@@ -1168,7 +1182,7 @@ class WhatsAppBlasterApp:
         self.send_button.config(state="normal", text="▶  Start campaign")
         self._set_connection_status("Session finished", "Campaign process has ended", "#166534")
         self.last_statuses = statuses or {}
-        self.last_attachment_path = self.attachment_path
+        self.last_attachment_path = list(self.attachment_paths)
         self._refresh_delivery_kpis(self.last_statuses)
         self._update_retry_button()
         self._finish_campaign(self.last_statuses)
