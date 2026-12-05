@@ -248,9 +248,12 @@ def start_whatsapp_blast(file_path, message, attachment_path=None):
         driver.get("https://web.whatsapp.com")
         print("🕒 If required, scan the QR code and wait for WhatsApp Web to load.")
         WebDriverWait(driver, 120).until(
-            lambda d: "web.whatsapp.com" in d.current_url
+            EC.presence_of_element_located((
+                By.XPATH,
+                "//*[@id='pane-side'] | //*[@aria-label='Chat list']"
+            ))
         )
-        time.sleep(5)
+        time.sleep(3)
 
         for index, contact in enumerate(contacts, 1):
             phone = contact["phone"]
