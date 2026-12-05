@@ -577,6 +577,13 @@ def start_whatsapp_blast(file_path, message, attachment_paths=None, progress_cal
             print(f"📤 Sending to {contact['name']} ({phone}) ({index}/{len(contacts)})...")
             statuses[phone] = send_message(driver, phone, message, attachment_paths)
             print(f"📋 {index}/{len(contacts)}: {statuses[phone]['status']}")
+            if progress_callback and statuses[phone].get("images"):
+                progress_callback({
+                    "type": "images",
+                    "name": contact["name"],
+                    "phone": phone,
+                    "images": statuses[phone]["images"],
+                })
             if progress_callback:
                 progress_callback({
                     "type": "contact",
