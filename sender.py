@@ -354,9 +354,12 @@ def _send_single_attachment(driver, attachment_path):
             print(f"⚠️ Could not collect preview diagnostics: {diagnostic_error!r}")
         raise RuntimeError(
             "WhatsApp image preview/send could not be safely confirmed. "
-            "The script did not click the normal chat Send button. "
-            ("SEND_CLICKED_UNCONFIRMED: " if send_clicked else "") +
-            f"Original error: {error!r}"
+            + ("The image preview Send button was clicked, but chat-history confirmation timed out. "
+               "Do not retry automatically because this may duplicate the image. "
+               if send_clicked else
+               "The script did not click the normal chat Send button. ")
+            + ("SEND_CLICKED_UNCONFIRMED: " if send_clicked else "")
+            + f"Original error: {error!r}"
         ) from error
 
 def send_attachment(driver, attachment_paths, max_retries=2):
