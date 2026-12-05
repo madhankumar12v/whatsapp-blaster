@@ -419,6 +419,7 @@ def send_message(driver, phone_number, message, attachment_paths=None):
         "text": "Failed",
         "attachment": "Not requested" if not attachment_paths else "Failed",
         "attachment_count": len(attachment_paths),
+        "images": [],
         "status": "Failed",
         "detail": "",
     }
@@ -491,17 +492,31 @@ def send_message(driver, phone_number, message, attachment_paths=None):
         if attachment_paths:
             try:
                 print(f"📎 Attaching {len(attachment_paths)} image(s) to {phone_number}")
-                send_attachment(driver, attachment_paths)
-                result["attachment"] = "Sent"
-                print(f"✅ {len(attachment_paths)} image(s) sent to {phone_number}")
+                image_results = send_attachment(driver, attachment_paths, max_retries=2)
+                result["images"] = image_results
+                sent_count = sum(1 for item in image_results if item.get("status") == "Sent")
+                uncertain_count = sum(1 for item in image_results if item.get("status") == "Unconfirmed")
+                if sent_count == len(image_results):
+                    result["attachment"] = "Sent"
+                elif sent_count or uncertain_count:
+                    result["attachment"] = "Partial"
+                else:
+                    result["attachment"] = "Failed"
+                print(f"📊 Image result for {phone_number}: {sent_count}/{len(image_results)} confirmed sent")
             except Exception as attachment_error:
                 result["attachment"] = "Failed"
                 result["detail"] = repr(attachment_error)
+                result["images"] = [
+                    {"path": path, "filename": os.path.basename(path),
+                     "status": "Failed", "attempts": 0,
+                     "detail": repr(attachment_error)}
+                    for path in attachment_paths
+                ]
                 print(f"⚠️ Text sent, attachment failed for {phone_number}: {attachment_error!r}")
                 traceback.print_exc()
 
         result["status"] = (
-            "Success" if result["text"] == "Sent" and result["attachment"] != "Failed"
+            "Success" if result["text"] == "Sent" and result["attachment"] in ("Sent", "Not requested")
             else "Partial" if result["text"] == "Sent"
             else "Failed"
         )
