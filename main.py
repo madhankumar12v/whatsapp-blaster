@@ -244,7 +244,7 @@ class WhatsAppBlasterApp:
         composer = self._panel(compose_col, 16)
         composer.grid(row=0, column=0, sticky="nsew", pady=(0, 12))
         composer.columnconfigure(0, weight=1)
-        composer.rowconfigure(3, weight=1)
+        composer.rowconfigure(2, weight=1)
         tk.Label(composer, text="Message composer", bg=self.PANEL, fg=self.TEXT,
                  font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
         tk.Label(composer, text="Your message will be sent to opted-in contacts only.",
