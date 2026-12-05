@@ -370,10 +370,62 @@ def send_message(driver, phone_number, message, attachment_path=None):
         driver.get(url)
         print(f"🌐 Opening chat with {phone_number}...")
 
-        wait = WebDriverWait(driver, 40)
-        send_button = wait.until(
-            EC.element_to_be_clickable((By.XPATH, "//button[@aria-label='Send']"))
-        )
+        wait = WebDriverWait(driver, 45)
+
+        # WhatsApp Web changes its button markup periodically. First wait for
+        # the actual chat and its message composer, then find the Send control
+        # within that chat footer rather than relying on one exact XPath.
+        wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#main")))
+        wait.until(lambda current_driver: current_driver.execute_script("""
+            const main = document.querySelector('#main');
+            const footer = main && main.querySelector('footer');
+            if (!footer) return false;
+            return !!footer.querySelector(
+                '[contenteditable="true"], [role="textbox"], textarea'
+            );
+        """))
+
+        def find_chat_send_button(current_driver):
+            return current_driver.execute_script("""
+                const main = document.querySelector('#main');
+                const footer = main && main.querySelector('footer');
+                if (!footer) return null;
+                const visible = el => {
+                    if (!el) return false;
+                    const r = el.getBoundingClientRect();
+                    const s = getComputedStyle(el);
+                    return r.width > 0 && r.height > 0 &&
+                           s.display !== 'none' && s.visibility !== 'hidden';
+                };
+                const buttons = [...footer.querySelectorAll(
+                    'button, [role="button"], [data-testid="send"]'
+                )];
+                for (const button of buttons) {
+                    if (!visible(button) || button.disabled ||
+                        button.getAttribute('aria-disabled') === 'true') continue;
+                    const label = [
+                        button.getAttribute('aria-label') || '',
+                        button.getAttribute('title') || '',
+                        button.getAttribute('data-testid') || '',
+                        button.innerText || button.textContent || ''
+                    ].join(' ');
+                    if (/send/i.test(label) ||
+                        button.querySelector('[data-icon="send"], [data-testid="send"]')) {
+                        return button;
+                    }
+                }
+                // Some builds put the accessible label on the icon itself.
+                const icon = footer.querySelector(
+                    '[data-icon="send"], [aria-label*="Send" i]'
+                );
+                if (icon && visible(icon)) {
+                    const button = icon.closest('button, [role="button"]');
+                    if (button && visible(button) && !button.disabled) return button;
+                }
+                return null;
+            """);
+
+        send_button = wait.until(find_chat_send_button)
         send_button.click()
         result["text"] = "Sent"
         print(f"✅ Text message sent to {phone_number}")
