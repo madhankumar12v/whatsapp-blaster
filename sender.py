@@ -216,8 +216,8 @@ def _send_single_attachment(driver, attachment_path):
             '[data-testid="image-thumb"], [data-testid="media-url-provider"]'
         ).length : 0;
     """)
-    # Selenium accepts newline-separated paths for a multiple file input.
-    file_input.send_keys("\n".join(absolute_paths))
+    # Select exactly one image for this upload attempt.
+    file_input.send_keys(absolute_path)
     # Photos & videos may also open the native Windows file picker.
     # Selenium sets the input directly; dismiss that leftover dialog afterward.
     _close_windows_file_picker()
@@ -288,10 +288,12 @@ def _send_single_attachment(driver, attachment_path):
             return null;
         """)
 
+    send_clicked = False
     try:
-        print("⏳ Waiting for WhatsApp image preview and its Send button...")
+        print(f"⏳ Waiting for WhatsApp preview for {os.path.basename(absolute_path)}...")
         send_control = WebDriverWait(driver, 45).until(visible_preview_send_control)
         send_control.click()
+        send_clicked = True
         print("✅ Clicked the Send button belonging to the image preview.")
         # Confirm the media appears in chat history before reporting success.
         def media_message_appeared(current_driver):
@@ -353,6 +355,7 @@ def _send_single_attachment(driver, attachment_path):
         raise RuntimeError(
             "WhatsApp image preview/send could not be safely confirmed. "
             "The script did not click the normal chat Send button. "
+            ("SEND_CLICKED_UNCONFIRMED: " if send_clicked else "") +
             f"Original error: {error!r}"
         ) from error
 
