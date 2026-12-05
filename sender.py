@@ -195,10 +195,55 @@ def send_attachment(driver, attachment_path):
         print("✅ WhatsApp attachment preview Send control clicked.")
         return
     except Exception as error:
+        # WhatsApp frequently changes the preview container markup. Collect
+        # visible button metadata for diagnosis, but never click an unscoped
+        # Send control: that could send the text composer or the wrong content.
+        try:
+            diagnostics = driver.execute_script("""
+                const visible = el => {
+                    const r = el.getBoundingClientRect();
+                    const s = getComputedStyle(el);
+                    return r.width > 0 && r.height > 0 &&
+                           s.visibility !== 'hidden' && s.display !== 'none';
+                };
+                const nodes = [...document.querySelectorAll(
+                    'button, [role="button"], [aria-label], [data-testid], [data-icon]'
+                )].filter(visible);
+                return nodes.slice(-100).map(el => ({
+                    tag: el.tagName,
+                    role: el.getAttribute('role'),
+                    aria: el.getAttribute('aria-label'),
+                    title: el.getAttribute('title'),
+                    testid: el.getAttribute('data-testid'),
+                    icon: el.getAttribute('data-icon'),
+                    text: (el.innerText || el.textContent || '').trim().slice(0, 70),
+                    cls: (typeof el.className === 'string' ? el.className : '').slice(0, 120),
+                    html: el.outerHTML.slice(0, 300)
+                }));
+            """)
+            print("🔍 WhatsApp visible-control diagnostics (last 100 elements):")
+            for item in diagnostics:
+                if (item.get("aria") or item.get("title") or item.get("testid")
+                        or item.get("icon") or "send" in item.get("text", "").lower()):
+                    print("   ", item)
+            print("🔍 File input diagnostics:")
+            for item in driver.find_elements(By.CSS_SELECTOR, "input[type='file']"):
+                try:
+                    print("   ", {
+                        "accept": item.get_attribute("accept"),
+                        "multiple": item.get_attribute("multiple"),
+                        "displayed": item.is_displayed(),
+                        "enabled": item.is_enabled(),
+                    })
+                except Exception:
+                    pass
+        except Exception as diagnostic_error:
+            print(f"⚠️ Could not collect WhatsApp diagnostics: {diagnostic_error!r}")
         raise RuntimeError(
-            "The file was submitted to WhatsApp, but a preview-specific Send "
-            "control was not detected. The ordinary chat Send button was not "
-            f"clicked. Check the preview manually: {error!r}"
+            "WhatsApp received the file input, but its preview Send control "
+            "could not be identified. Diagnostic controls were printed above; "
+            "no generic chat Send control was clicked. "
+            f"Original error: {error!r}"
         ) from error
 
 
