@@ -167,9 +167,10 @@ def send_attachment(driver, attachment_path):
     file_input = _select_file_input(driver, wait, absolute_path)
     file_input.send_keys(absolute_path)
 
-    # Wait for the media editor and locate its Send control. WhatsApp changes
-    # its DOM often, so prefer known preview containers and use a strict
-    # blob-image preview check as a fallback. Never click the normal composer.
+    # Wait for WhatsApp's media composer. WhatsApp Web changes its markup
+    # frequently; identify the preview outside the chat-history panel and only
+    # click a Send control that belongs to that preview. Never click the
+    # regular message-composer Send button.
     def visible_preview_send_control(current_driver):
         return current_driver.execute_script("""
             const visible = el => {
@@ -180,52 +181,49 @@ def send_attachment(driver, attachment_path):
                        s.visibility !== 'hidden' && s.display !== 'none' &&
                        s.opacity !== '0';
             };
-            const toButton = el => el?.closest(
-                'button, [role="button"], [data-testid="send"]'
-            ) || el;
-            const sendNodes = [...document.querySelectorAll(
-                'button[aria-label="Send"], [role="button"][aria-label="Send"], ' +
-                '[data-testid="send"], [data-icon="send"]'
-            )].map(toButton);
-            const sends = [...new Set(sendNodes)].filter(
-                el => visible(el) && !el.disabled &&
-                      el.getAttribute('aria-disabled') !== 'true'
+            const history = document.querySelector(
+                '[data-testid="conversation-panel-messages"]'
             );
-            if (!sends.length) return null;
-
-            const mediaSelector = 'img, video, canvas';
-            const previewRoots = [...document.querySelectorAll(
-                '[role="dialog"], [data-testid*="media"], ' +
-                '[data-testid*="preview"], [data-testid*="media-editor"], ' +
-                '[class*="media-editor"], [class*="media-attachment"]'
-            )].filter(visible);
-
-            // First choice: a known media-preview container that contains
-            // both the uploaded media and its own Send button.
-            for (const root of previewRoots.reverse()) {
-                const media = [...root.querySelectorAll(mediaSelector)].some(el => {
-                    if (!visible(el)) return false;
+            const media = [...document.querySelectorAll('img, video, canvas')]
+                .filter(el => {
+                    if (!visible(el) || (history && history.contains(el))) return false;
                     const r = el.getBoundingClientRect();
-                    return r.width > 100 && r.height > 100;
+                    return r.width > 120 && r.height > 120;
                 });
-                if (!media) continue;
-                const scoped = sends.find(btn => root.contains(btn));
+            if (!media.length) return null;
+
+            // Prefer an explicit accessible Send control inside a dialog or
+            // media-preview container.
+            const roots = [...document.querySelectorAll(
+                '[role="dialog"], [data-testid*="media"], ' +
+                '[data-testid*="preview"], [class*="media-editor"], ' +
+                '[class*="media-attachment"]'
+            )].filter(visible);
+            const sendPattern = /send/i;
+            const candidates = [...document.querySelectorAll(
+                'button, [role="button"], [data-testid="send"]'
+            )].filter(el => {
+                if (!visible(el) || el.disabled ||
+                    el.getAttribute('aria-disabled') === 'true') return false;
+                const label = [
+                    el.getAttribute('aria-label') || '',
+                    el.getAttribute('title') || '',
+                    el.getAttribute('data-testid') || '',
+                    el.innerText || el.textContent || ''
+                ].join(' ');
+                return sendPattern.test(label);
+            });
+
+            for (const root of roots.reverse()) {
+                if (!media.some(img => root.contains(img))) continue;
+                const scoped = candidates.find(btn => root.contains(btn));
                 if (scoped) return scoped;
             }
 
-            // Fallback: Selenium uploads files as blob URLs. Only use a Send
-            // control when a large, visible blob image/video preview exists.
-            const uploadedPreview = [...document.querySelectorAll(
-                'img[src^="blob:"], video[src^="blob:"], source[src^="blob:"]'
-            )].some(el => {
-                if (!visible(el)) return false;
-                const r = el.getBoundingClientRect();
-                return r.width > 120 && r.height > 120;
-            });
-            if (!uploadedPreview) return null;
-
-            // In the media composer the Send control is at the lower-right.
-            const lowerRight = sends.filter(btn => {
+            // Fallback for WhatsApp builds without a labelled dialog:
+            // require a large media preview outside chat history AND a
+            // lower-right button explicitly labelled as Send.
+            const lowerRight = candidates.filter(btn => {
                 const r = btn.getBoundingClientRect();
                 return r.right > window.innerWidth * 0.60 &&
                        r.bottom > window.innerHeight * 0.50;
@@ -238,8 +236,23 @@ def send_attachment(driver, attachment_path):
         send_control = WebDriverWait(driver, 45).until(visible_preview_send_control)
         send_control.click()
         print("✅ Clicked the Send button belonging to the image preview.")
-        # Give WhatsApp time to submit the media message.
-        time.sleep(3)
+        # Confirm the media appears in chat history before reporting success.
+        def media_message_appeared(current_driver):
+            return current_driver.execute_script("""
+                const panel = document.querySelector(
+                    '[data-testid="conversation-panel-messages"]'
+                );
+                if (!panel) return false;
+                return [...panel.querySelectorAll(
+                    '[data-testid="image-thumb"], [data-testid="media-url-provider"], ' +
+                    'img, video'
+                )].some(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width > 40 && r.height > 40;
+                });
+            """)
+        WebDriverWait(driver, 20).until(media_message_appeared)
+        print("✅ WhatsApp shows image media in the chat history.")
         return
     except Exception as error:
         try:
@@ -250,27 +263,42 @@ def send_attachment(driver, attachment_path):
                     return r.width > 0 && r.height > 0 &&
                            s.visibility !== 'hidden' && s.display !== 'none';
                 };
-                return [...document.querySelectorAll(
-                    'button, [role="button"], [aria-label], [data-testid], [data-icon]'
-                )].filter(visible).slice(-100).map(el => ({
-                    tag: el.tagName,
-                    aria: el.getAttribute('aria-label'),
-                    title: el.getAttribute('title'),
-                    testid: el.getAttribute('data-testid'),
-                    icon: el.getAttribute('data-icon'),
-                    text: (el.innerText || el.textContent || '').trim().slice(0, 60),
-                    html: el.outerHTML.slice(0, 250)
-                }));
+                return {
+                    controls: [...document.querySelectorAll(
+                        'button, [role="button"], [aria-label], [data-testid]'
+                    )].filter(visible).slice(-80).map(el => ({
+                        tag: el.tagName,
+                        role: el.getAttribute('role'),
+                        aria: el.getAttribute('aria-label'),
+                        title: el.getAttribute('title'),
+                        testid: el.getAttribute('data-testid'),
+                        text: (el.innerText || el.textContent || '').trim().slice(0, 50),
+                        rect: (() => { const r = el.getBoundingClientRect();
+                            return {x: Math.round(r.x), y: Math.round(r.y),
+                                    w: Math.round(r.width), h: Math.round(r.height)}; })()
+                    })),
+                    previewImages: [...document.querySelectorAll('img, video, canvas')]
+                        .filter(el => visible(el) &&
+                            !el.closest('[data-testid="conversation-panel-messages"]'))
+                        .map(el => {
+                            const r = el.getBoundingClientRect();
+                            return {tag: el.tagName, src: (el.currentSrc || el.src || '').slice(0, 80),
+                                    w: Math.round(r.width), h: Math.round(r.height)};
+                        })
+                };
             """)
-            print("🔍 WhatsApp preview diagnostics:")
-            for item in diagnostics:
-                if (item.get("aria") or item.get("title") or item.get("testid")
-                        or item.get("icon") or "send" in item.get("text", "").lower()):
+            print("🔍 WhatsApp attachment diagnostics:")
+            print("   Visible controls:")
+            for item in diagnostics.get("controls", []):
+                if item.get("aria") or item.get("title") or item.get("testid"):
                     print("   ", item)
+            print("   Images outside chat history:")
+            for item in diagnostics.get("previewImages", []):
+                print("   ", item)
         except Exception as diagnostic_error:
             print(f"⚠️ Could not collect preview diagnostics: {diagnostic_error!r}")
         raise RuntimeError(
-            "Image preview was not confirmed with a safe preview Send button. "
+            "WhatsApp image preview/send could not be safely confirmed. "
             "The script did not click the normal chat Send button. "
             f"Original error: {error!r}"
         ) from error
