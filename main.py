@@ -920,6 +920,10 @@ class WhatsAppBlasterApp:
     def _finish_campaign(self, statuses):
         log_entries = []
         counts = {"Success": 0, "Partial": 0, "Failed": 0, "Skipped": 0}
+        # Switch the progress scale from valid send targets to all imported rows
+        # while the final report is being prepared.
+        self.progress.configure(maximum=max(len(self.contact_df), 1))
+        self.progress["value"] = 0
         for index, (_, row) in enumerate(self.contact_df.iterrows(), start=1):
             name = str(row.get("Name", "")).strip()
             raw_phone = str(row.get("Phone", "")).strip()
