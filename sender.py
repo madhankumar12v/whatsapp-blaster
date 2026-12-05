@@ -487,13 +487,13 @@ def start_whatsapp_blast(file_path, message, attachment_path=None, progress_call
         if progress_callback:
             progress_callback({"type": "connected"})
 
-        # Keep the campaign running while Chrome stays out of the way.
-        # Wait until WhatsApp is logged in first so a first-time QR scan is possible.
+        # Keep Chrome visible during Selenium interaction. A minimized Chrome
+        # window can cause ElementNotInteractableException on WhatsApp controls.
         try:
-            driver.minimize_window()
-            print("🪟 Chrome minimized. Campaign will continue in the background.")
-        except WebDriverException as minimize_error:
-            print(f"⚠️ Could not minimize Chrome automatically: {minimize_error!r}")
+            driver.maximize_window()
+            print("🪟 Chrome will remain visible while the campaign runs.")
+        except WebDriverException as window_error:
+            print(f"⚠️ Could not maximize Chrome: {window_error!r}")
 
         for index, contact in enumerate(contacts, 1):
             phone = contact["phone"]
@@ -544,11 +544,12 @@ def retry_failed_attachments(file_path, attachment_path, previous_statuses):
             ))
         )
         time.sleep(3)
+        # Keep Chrome visible so WhatsApp's preview and send controls remain interactable.
         try:
-            driver.minimize_window()
-            print("🪟 Chrome minimized. Image retry continues in the background.")
-        except WebDriverException as minimize_error:
-            print(f"⚠️ Could not minimize Chrome automatically: {minimize_error!r}")
+            driver.maximize_window()
+            print("🪟 Chrome will remain visible during image retry.")
+        except WebDriverException as window_error:
+            print(f"⚠️ Could not maximize Chrome: {window_error!r}")
 
         for index, contact in enumerate(retry_contacts, 1):
             phone = contact["phone"]
