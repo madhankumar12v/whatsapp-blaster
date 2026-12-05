@@ -191,8 +191,44 @@ class WhatsAppBlasterApp:
                  font=("Segoe UI", 8)).grid(
                      row=10, column=0, sticky="w", padx=8, pady=(4, 0))
 
-        page = tk.Frame(self.root, bg=self.BG, padx=22, pady=18)
-        page.grid(row=1, column=1, sticky="nsew")
+        # Scrollable content area: sidebar navigation moves to real sections.
+        content_host = tk.Frame(self.root, bg=self.BG)
+        content_host.grid(row=1, column=1, sticky="nsew")
+        content_host.rowconfigure(0, weight=1)
+        content_host.columnconfigure(0, weight=1)
+        self.content_canvas = tk.Canvas(
+            content_host, bg=self.BG, highlightthickness=0, bd=0
+        )
+        self.content_canvas.grid(row=0, column=0, sticky="nsew")
+        content_scroll = ttk.Scrollbar(
+            content_host, orient="vertical", command=self.content_canvas.yview,
+            style="App.Vertical.TScrollbar"
+        )
+        content_scroll.grid(row=0, column=1, sticky="ns")
+        self.content_canvas.configure(yscrollcommand=content_scroll.set)
+
+        page = tk.Frame(self.content_canvas, bg=self.BG, padx=22, pady=18)
+        self.page_window = self.content_canvas.create_window(
+            (0, 0), window=page, anchor="nw"
+        )
+        page.bind(
+            "<Configure>",
+            lambda _event: self.content_canvas.configure(
+                scrollregion=self.content_canvas.bbox("all")
+            )
+        )
+        self.content_canvas.bind(
+            "<Configure>",
+            lambda event: self.content_canvas.itemconfigure(
+                self.page_window, width=event.width
+            )
+        )
+        self.content_canvas.bind_all(
+            "<MouseWheel>",
+            lambda event: self.content_canvas.yview_scroll(
+                int(-1 * (event.delta / 120)), "units"
+            )
+        )
         page.columnconfigure(0, weight=1)
         page.rowconfigure(2, weight=1)
 
@@ -267,6 +303,7 @@ class WhatsAppBlasterApp:
         workspace.rowconfigure(0, weight=1)
 
         audience = self._panel(workspace, 15)
+        self.section_widgets = {"overview": intro, "contacts": audience}
         audience.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         audience.columnconfigure(0, weight=1)
         audience.rowconfigure(4, weight=1)
@@ -348,6 +385,7 @@ class WhatsAppBlasterApp:
         compose_col.rowconfigure(0, weight=1)
 
         composer = self._panel(compose_col, 16)
+        self.section_widgets["composer"] = composer
         composer.grid(row=0, column=0, sticky="nsew", pady=(0, 12))
         composer.columnconfigure(0, weight=1)
         composer.rowconfigure(2, weight=1)
@@ -396,6 +434,7 @@ class WhatsAppBlasterApp:
 
         # Delivery monitor and event log
         monitor = self._panel(page, 15)
+        self.section_widgets["activity"] = monitor
         monitor.grid(row=3, column=0, sticky="ew", pady=(14, 0))
         monitor.columnconfigure(0, weight=1)
         monitor_top = tk.Frame(monitor, bg=self.PANEL)
@@ -457,7 +496,7 @@ class WhatsAppBlasterApp:
         self.send_button.grid(row=0, column=2, sticky="e")
 
         self.log("Workspace ready · Import an opted-in audience to begin.")
-        self.root.after(250, lambda: self._focus_section("overview"))
+        self.root.after(350, lambda: self._focus_section("overview"))
 
     def _sidebar_button(self, parent, text, command, row, active=False):
         normal_bg = "#1B354E" if active else "#10243A"
@@ -475,18 +514,30 @@ class WhatsAppBlasterApp:
         return button
 
     def _focus_section(self, section):
-        targets = {
-            "overview": getattr(self, "send_button", None),
-            "contacts": getattr(self, "tree", None),
-            "composer": getattr(self, "message_box", None),
-            "activity": getattr(self, "log_box", None),
-        }
-        target = targets.get(section)
-        if target is not None:
-            try:
-                target.focus_set()
-            except tk.TclError:
-                pass
+        target = getattr(self, "section_widgets", {}).get(section)
+        if target is None or not hasattr(self, "content_canvas"):
+            return
+        try:
+            self.root.update_idletasks()
+            content_top = self.page_window
+            target_y = target.winfo_y()
+            total_height = max(self.page.winfo_height(), 1)
+            viewport_height = max(self.content_canvas.winfo_height(), 1)
+            max_scroll = max(total_height - viewport_height, 1)
+            self.content_canvas.yview_moveto(
+                min(max(target_y / max_scroll, 0), 1)
+            )
+            focus_targets = {
+                "overview": self.send_button,
+                "contacts": self.tree,
+                "composer": self.message_box,
+                "activity": self.log_box,
+            }
+            focus_target = focus_targets.get(section)
+            if focus_target is not None:
+                focus_target.focus_set()
+        except (tk.TclError, AttributeError):
+            pass
 
     def _stat(self, parent, label, value, column, color=None):
         accent = color or self.GREEN
