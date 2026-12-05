@@ -10,33 +10,26 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
 def get_driver():
-    """Starts and returns a ChromeDriver instance with necessary options."""
+    """Start Chrome using Selenium Manager and preserve the existing WhatsApp profile."""
     chrome_options = Options()
     chrome_options.add_argument("--no-sandbox")
     chrome_options.add_argument("--disable-dev-shm-usage")
     chrome_options.add_argument("--disable-extensions")
     chrome_options.add_argument("--disable-gpu")
-    chrome_options.add_argument("--remote-debugging-port=9222")
     chrome_options.add_argument("--start-maximized")
-    chrome_options.add_argument("--user-data-dir=chrome-data")
 
-    # ❗️ DO NOT USE HEADLESS MODE (it breaks file uploads)
-    # chrome_options.add_argument("--headless")
+    # Keep the existing profile so the WhatsApp Web session can be reused.
+    profile_path = os.path.abspath("chrome-data")
+    chrome_options.add_argument(f"--user-data-dir={profile_path}")
 
-    project_path = os.path.abspath("chromedriver.exe")
-    fallback_path = "C:\\ProgramData\\chocolatey\\lib\\chromedriver\\tools\\chromedriver.exe"
-    chromedriver_path = project_path if os.path.exists(project_path) else fallback_path
-
-    if not os.path.exists(chromedriver_path):
-        raise FileNotFoundError("❌ ChromeDriver not found in expected locations.")
-
+    # Do not use headless mode; WhatsApp Web file uploads need a visible browser.
+    # Selenium Manager (included with Selenium 4.6+) resolves a compatible driver.
     try:
-        service = Service(executable_path=chromedriver_path)
-        driver = webdriver.Chrome(service=service, options=chrome_options)
-        print("✅ ChromeDriver started successfully.")
+        driver = webdriver.Chrome(options=chrome_options)
+        print("✅ Chrome started successfully using Selenium Manager.")
         return driver
     except WebDriverException as e:
-        print(f"❌ ChromeDriver error: {e}")
+        print(f"❌ Chrome startup error: {e}")
         raise
 
 def load_contacts(file_path):
