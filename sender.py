@@ -157,23 +157,33 @@ def send_attachment(driver, attachment_path):
     file_input = _select_file_input(driver, wait, absolute_path)
     file_input.send_keys(absolute_path)
 
-    # Wait for WhatsApp's preview dialog and scope the send control to it.
-    preview_wait = WebDriverWait(driver, 35)
-    send_locators = [
-        (By.XPATH, "//*[@role='dialog']//button[@aria-label='Send']"),
-        (By.XPATH, "//*[@role='dialog']//*[@data-icon='send']/ancestor::button"),
-        (By.XPATH, "//button[@aria-label='Send']"),
-        (By.XPATH, "//*[@data-icon='send']/ancestor::button"),
-    ]
-    last_error = None
-    for locator in send_locators:
-        try:
-            button = preview_wait.until(EC.element_to_be_clickable(locator))
-            button.click()
-            return
-        except Exception as error:
-            last_error = error
-    raise RuntimeError(f"Preview send button was not available: {last_error!r}")
+    # WhatsApp Web changes its preview markup periodically. In some versions
+    # the preview Send control is a div/role=button or an icon rather than a
+    # native button inside a role=dialog. Find visible Send controls in one
+    # wait instead of timing out separately on several obsolete selectors.
+    def visible_send_control(current_driver):
+        candidates = current_driver.find_elements(
+            By.XPATH,
+            "//*[@data-testid='send' or @aria-label='Send' or @data-icon='send']"
+        )
+        for candidate in reversed(candidates):
+            try:
+                if candidate.is_displayed() and candidate.is_enabled():
+                    return candidate
+            except Exception:
+                continue
+        return False
+
+    try:
+        send_control = WebDriverWait(driver, 35).until(visible_send_control)
+        send_control.click()
+        print("✅ WhatsApp attachment preview Send control clicked.")
+        return
+    except Exception as error:
+        raise RuntimeError(
+            "WhatsApp attachment preview appeared, but no visible Send control "
+            f"could be clicked: {error!r}"
+        ) from error
 
 
 def send_message(driver, phone_number, message, attachment_path=None):
