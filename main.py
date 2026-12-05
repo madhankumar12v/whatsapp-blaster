@@ -8,7 +8,7 @@ from tkinter import ttk, filedialog, messagebox
 import pandas as pd
 
 from login import LoginWindow
-from sender import start_whatsapp_blast, is_opted_in
+from sender import start_whatsapp_blast, retry_failed_attachments, is_opted_in
 import logs
 
 
@@ -30,6 +30,8 @@ class WhatsAppBlasterApp:
         self.file_path = None
         self.attachment_path = None
         self.campaign_queue = queue.Queue()
+        self.last_statuses = {}
+        self.last_attachment_path = None
         self._configure_window()
         self._configure_styles()
         self.create_ui()
@@ -300,10 +302,15 @@ class WhatsAppBlasterApp:
             footer, "Only contacts with explicit OptIn = Yes are processed.",
             8, self.MUTED, bg=self.BG
         ).grid(row=0, column=0, sticky="w")
+        self.retry_button = self._button(
+            footer, "↻  Retry failed images", self.retry_images, compact=True
+        )
+        self.retry_button.grid(row=0, column=1, sticky="e", padx=(0, 8))
+        self.retry_button.config(state="disabled")
         self.send_button = self._button(
             footer, "▶  Start campaign", self.start_blasting, primary=True
         )
-        self.send_button.grid(row=0, column=1, sticky="e")
+        self.send_button.grid(row=0, column=2, sticky="e")
 
         # Initial log and status
         self.log("Workspace ready. Import a contact file to begin.")
@@ -493,7 +500,89 @@ class WhatsAppBlasterApp:
             self.log(f"Sending process stopped: {error_text}", "error")
 
         self.send_button.config(state="normal", text="▶  Start campaign")
-        self._finish_campaign(statuses)
+        self.last_statuses = statuses or {}
+        self.last_attachment_path = self.attachment_path
+        self._update_retry_button()
+        self._finish_campaign(self.last_statuses)
+
+
+    def _update_retry_button(self):
+        retry_count = sum(
+            1 for result in self.last_statuses.values()
+            if isinstance(result, dict)
+            and result.get("text") == "Sent"
+            and result.get("attachment") == "Failed"
+        )
+        can_retry = bool(self.last_attachment_path and retry_count)
+        self.retry_button.config(
+            state="normal" if can_retry else "disabled"
+        )
+        if can_retry:
+            self.retry_button.config(text=f"↻  Retry failed images ({retry_count})")
+        else:
+            self.retry_button.config(text="↻  Retry failed images")
+
+    def retry_images(self):
+        retry_count = sum(
+            1 for result in self.last_statuses.values()
+            if isinstance(result, dict)
+            and result.get("text") == "Sent"
+            and result.get("attachment") == "Failed"
+        )
+        if not retry_count:
+            messagebox.showinfo("No failed images", "There are no failed images eligible for retry.")
+            return
+
+        confirmed = messagebox.askyesno(
+            "Confirm image-only retry",
+            f"Retry images for {retry_count} contacts?\n\n"
+            "Previously sent text messages will NOT be sent again.\n"
+            "If an image actually reached WhatsApp but its confirmation timed out, "
+            "retrying could send a duplicate image. Check the chat first if delivery is uncertain.\n\n"
+            "Continue?"
+        )
+        if not confirmed:
+            return
+
+        self.send_button.config(state="disabled")
+        self.retry_button.config(state="disabled", text="Retrying images…")
+        self.progress_text.config(text="Retrying failed images…")
+        self.log(
+            f"Image-only retry started for {retry_count} contacts. Text messages will not be resent.",
+            "warning",
+        )
+
+        def retry_worker():
+            try:
+                updated = retry_failed_attachments(
+                    self.file_path, self.last_attachment_path, self.last_statuses
+                ) or {}
+                self.campaign_queue.put(("retry_done", updated, None))
+            except Exception as error:
+                self.campaign_queue.put(("retry_done", {}, repr(error)))
+
+        threading.Thread(target=retry_worker, daemon=True).start()
+        self.root.after(200, self._check_retry_result)
+
+    def _check_retry_result(self):
+        try:
+            _, updated, error_text = self.campaign_queue.get_nowait()
+        except queue.Empty:
+            self.root.after(200, self._check_retry_result)
+            return
+
+        if error_text:
+            self.log(f"Image retry stopped: {error_text}", "error")
+        else:
+            self.last_statuses.update(updated)
+            self.log(
+                f"Image-only retry finished · updated {len(updated)} contact(s)",
+                "success",
+            )
+
+        self.send_button.config(state="normal", text="▶  Start campaign")
+        self._update_retry_button()
+        self._finish_campaign(self.last_statuses)
 
     def _finish_campaign(self, statuses):
         log_entries = []
