@@ -1080,8 +1080,8 @@ class WhatsAppBlasterApp:
                 duplicate_preview += f", and {len(safety['duplicates']) - 8} more"
             messagebox.showerror(
                 "Safety check blocked campaign",
-                f"Found {len(safety['duplicates'])} duplicate phone number(s):\\n"
-                f"{duplicate_preview}\\n\\n"
+                f"Found {len(safety['duplicates'])} duplicate phone number(s):\n"
+                f"{duplicate_preview}\n\n"
                 "Remove duplicate rows from the contact file, save the file, and run the safety check again. "
                 "No messages have been sent."
             )
@@ -1091,17 +1091,17 @@ class WhatsAppBlasterApp:
             )
             return
 
-        warning_text = "\\n".join(f"• {item}" for item in safety["warnings"])
+        warning_text = "\n".join(f"• {item}" for item in safety["warnings"])
         if warning_text:
             self.log(
                 f"Safety check · {safety['eligible']} eligible · {len(safety['warnings'])} warning(s).",
                 "warning",
             )
             confirm_text = (
-                f"Safety check found {len(safety['warnings'])} warning(s):\\n\\n"
-                f"{warning_text}\\n\\n"
-                f"Valid opted-in recipients: {safety['eligible']}\\n"
-                "Only continue if you have valid permission to send this exact type of message.\\n\\n"
+                f"Safety check found {len(safety['warnings'])} warning(s):\n\n"
+                f"{warning_text}\n\n"
+                f"Valid opted-in recipients: {safety['eligible']}\n"
+                "Only continue if you have valid permission to send this exact type of message.\n\n"
                 "Continue to final campaign confirmation?"
             )
             if not messagebox.askyesno("Campaign safety warnings", confirm_text):
@@ -1110,8 +1110,8 @@ class WhatsAppBlasterApp:
 
         confirmed = messagebox.askyesno(
             "Confirm campaign",
-            f"Ready to send to {safety['eligible']} valid opted-in contacts.\\n\\n"
-            "Contacts without explicit OptIn = Yes or with invalid details will be skipped.\\n"
+            f"Ready to send to {safety['eligible']} valid opted-in contacts.\n\n"
+            "Contacts without explicit OptIn = Yes or with invalid details will be skipped.\n"
             "Continue?"
         )
         if not confirmed:
@@ -1335,7 +1335,7 @@ class WhatsAppBlasterApp:
 
         messagebox.showinfo(
             "Campaign completed",
-            "Success: {Success}\\nPartial: {Partial}\\nFailed: {Failed}\\nSkipped: {Skipped}".format(**counts)
+            "Success: {Success}\nPartial: {Partial}\nFailed: {Failed}\nSkipped: {Skipped}".format(**counts)
         )
 
     def run(self):
