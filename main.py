@@ -155,12 +155,45 @@ class WhatsAppBlasterApp:
         page.rowconfigure(2, weight=1)
         self.root.rowconfigure(1, weight=1)
 
-        intro = tk.Frame(page, bg=self.BG)
+        # ---------- Dashboard welcome and WhatsApp session status ----------
+        intro = tk.Frame(page, bg=self.PANEL, padx=20, pady=15,
+                         highlightthickness=1, highlightbackground=self.BORDER)
         intro.grid(row=0, column=0, sticky="ew", pady=(0, 13))
-        tk.Label(intro, text="Campaign overview", bg=self.BG, fg=self.TEXT,
-                 font=("Segoe UI", 18, "bold")).pack(anchor="w")
-        tk.Label(intro, text="Prepare your audience, compose a message and monitor delivery.",
-                 bg=self.BG, fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(3, 0))
+        intro.columnconfigure(0, weight=1)
+
+        welcome = tk.Frame(intro, bg=self.PANEL)
+        welcome.grid(row=0, column=0, sticky="w")
+        tk.Label(welcome, text=f"Welcome back, {self.name}",
+                 bg=self.PANEL, fg=self.TEXT,
+                 font=("Segoe UI", 17, "bold")).pack(anchor="w")
+        tk.Label(welcome, text="Your campaign workspace at a glance. Prepare your audience, "
+                               "send responsibly and track delivery.",
+                 bg=self.PANEL, fg=self.MUTED,
+                 font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
+        tk.Label(welcome, text=datetime.datetime.now().strftime("%A, %d %B %Y").upper(),
+                 bg=self.PANEL, fg="#94A3B8",
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(8, 0))
+
+        session = tk.Frame(intro, bg="#F0FDF4", padx=15, pady=10,
+                           highlightthickness=1, highlightbackground="#BBF7D0")
+        session.grid(row=0, column=1, sticky="e", padx=(18, 0))
+        session_head = tk.Frame(session, bg="#F0FDF4")
+        session_head.pack(anchor="w")
+        self.connection_dot = tk.Label(session_head, text="●", bg="#F0FDF4",
+                                        fg="#D97706", font=("Segoe UI", 11, "bold"))
+        self.connection_dot.pack(side="left", padx=(0, 7))
+        tk.Label(session_head, text="WHATSAPP SESSION",
+                 bg="#F0FDF4", fg="#166534",
+                 font=("Segoe UI", 8, "bold")).pack(side="left")
+        self.connection_status_label = tk.Label(
+            session, text="Not connected", bg="#F0FDF4", fg="#92400E",
+            font=("Segoe UI", 11, "bold"))
+        self.connection_status_label.pack(anchor="w", pady=(4, 1))
+        self.connection_detail_label = tk.Label(
+            session, text="Chrome connects when a campaign starts",
+            bg="#F0FDF4", fg="#64748B", font=("Segoe UI", 8))
+        self.connection_detail_label.pack(anchor="w")
+
 
         # KPI cards
         kpis = tk.Frame(page, bg=self.BG)
@@ -342,15 +375,27 @@ class WhatsAppBlasterApp:
         self.log("Workspace ready · Import an opted-in audience to begin.")
 
     def _stat(self, parent, label, value, column, color=None):
-        card = tk.Frame(parent, bg=self.PANEL, padx=14, pady=11,
+        accent = color or self.GREEN
+        card = tk.Frame(parent, bg=self.PANEL, padx=14, pady=10,
                         highlightthickness=1, highlightbackground=self.BORDER)
-        card.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 7, 0))
+        card.grid(row=0, column=column, sticky="ew",
+                  padx=(0 if column == 0 else 7, 0))
+        tk.Frame(card, bg=accent, height=3).pack(fill="x", pady=(0, 9))
         tk.Label(card, text=label, bg=self.PANEL, fg=self.MUTED,
                  font=("Segoe UI", 8, "bold")).pack(anchor="w")
-        number = tk.Label(card, text=value, bg=self.PANEL, fg=color or self.TEXT,
-                          font=("Segoe UI", 21, "bold"))
+        number = tk.Label(card, text=value, bg=self.PANEL, fg=accent,
+                          font=("Segoe UI", 22, "bold"))
         number.pack(anchor="w", pady=(4, 0))
         return number
+
+    def _set_connection_status(self, status, detail, color="#92400E"):
+        if not hasattr(self, "connection_status_label"):
+            return
+        self.connection_status_label.config(text=status, fg=color)
+        self.connection_detail_label.config(text=detail)
+        dot_color = "#16A34A" if color == "#166534" else (
+            "#DC2626" if color == "#B91C1C" else "#D97706")
+        self.connection_dot.config(fg=dot_color)
 
     def _filter_contacts(self):
         if self.contact_df is None:
@@ -513,6 +558,7 @@ class WhatsAppBlasterApp:
         self.progress["value"] = 0
         self.progress["maximum"] = max(len(self.contact_df), 1)
         self.progress_text.config(text="Connecting to WhatsApp…")
+        self._set_connection_status("Connecting…", "Waiting for WhatsApp Web / QR scan")
         self.log(
             "Campaign started. The window will remain responsive while Chrome works.",
             "warning",
@@ -544,6 +590,7 @@ class WhatsAppBlasterApp:
             self.log(f"Sending process stopped: {error_text}", "error")
 
         self.send_button.config(state="normal", text="▶  Start campaign")
+        self._set_connection_status("Session finished", "Campaign process has ended", "#166534")
         self.last_statuses = statuses or {}
         self.last_attachment_path = self.attachment_path
         self._refresh_delivery_kpis(self.last_statuses)
@@ -592,6 +639,7 @@ class WhatsAppBlasterApp:
         self.send_button.config(state="disabled")
         self.retry_button.config(state="disabled", text="Retrying images…")
         self.progress_text.config(text="Retrying failed images…")
+        self._set_connection_status("Retry in progress", "Chrome is processing failed media")
         self.log(
             f"Image-only retry started for {retry_count} contacts. Text messages will not be resent.",
             "warning",
@@ -627,6 +675,7 @@ class WhatsAppBlasterApp:
             )
 
         self.send_button.config(state="normal", text="▶  Start campaign")
+        self._set_connection_status("Session finished", "Image retry process has ended", "#166534")
         self._update_retry_button()
         self._finish_campaign(self.last_statuses)
 
