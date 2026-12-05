@@ -1,4 +1,5 @@
 import datetime
+import glob
 import os
 import queue
 import threading
@@ -167,14 +168,15 @@ class WhatsAppBlasterApp:
         self._sidebar_button(sidebar, "♙   Contacts", lambda: self._focus_section("contacts"), 2)
         self._sidebar_button(sidebar, "✎   Message composer", lambda: self._focus_section("composer"), 3)
         self._sidebar_button(sidebar, "◷   Campaign activity", lambda: self._focus_section("activity"), 4)
+        self._sidebar_button(sidebar, "▤   Campaign history", lambda: self._focus_section("history"), 5)
 
         tk.Frame(sidebar, bg="#294158", height=1).grid(
-            row=5, column=0, sticky="ew", padx=7, pady=(18, 14))
+            row=6, column=0, sticky="ew", padx=7, pady=(18, 14))
         tk.Label(sidebar, text="CAMPAIGN SAFETY", bg="#10243A", fg="#8FA6BB",
                  font=("Segoe UI", 8, "bold")).grid(
-                     row=6, column=0, sticky="w", padx=8, pady=(0, 8))
+                     row=7, column=0, sticky="w", padx=8, pady=(0, 8))
         safety = tk.Frame(sidebar, bg="#19364D", padx=11, pady=10)
-        safety.grid(row=7, column=0, sticky="ew", padx=3)
+        safety.grid(row=8, column=0, sticky="ew", padx=3)
         tk.Label(safety, text="✓  Consent protected", bg="#19364D",
                  fg="#8FE2B8", font=("Segoe UI", 9, "bold")).pack(anchor="w")
         tk.Label(safety, text="Only contacts marked\nOptIn = Yes are eligible.",
@@ -182,14 +184,14 @@ class WhatsAppBlasterApp:
                  font=("Segoe UI", 8)).pack(anchor="w", pady=(5, 0))
 
         tk.Frame(sidebar, bg="#294158", height=1).grid(
-            row=8, column=0, sticky="ew", padx=7, pady=(18, 12))
+            row=9, column=0, sticky="ew", padx=7, pady=(18, 12))
         tk.Label(sidebar, text="MRSA DESKTOP", bg="#10243A", fg="#8FE2B8",
                  font=("Segoe UI", 8, "bold")).grid(
-                     row=9, column=0, sticky="w", padx=8)
+                     row=10, column=0, sticky="w", padx=8)
         tk.Label(sidebar, text="Local workspace edition",
                  bg="#10243A", fg="#8FA6BB",
                  font=("Segoe UI", 8)).grid(
-                     row=10, column=0, sticky="w", padx=8, pady=(4, 0))
+                     row=11, column=0, sticky="w", padx=8, pady=(4, 0))
 
         # Scrollable content area: sidebar navigation moves to real sections.
         content_host = tk.Frame(self.root, bg=self.BG)
@@ -208,6 +210,7 @@ class WhatsAppBlasterApp:
         self.content_canvas.configure(yscrollcommand=content_scroll.set)
 
         page = tk.Frame(self.content_canvas, bg=self.BG, padx=22, pady=18)
+        self.page = page
         self.page_window = self.content_canvas.create_window(
             (0, 0), window=page, anchor="nw"
         )
@@ -495,7 +498,58 @@ class WhatsAppBlasterApp:
             actions, "▶  Start campaign", self.start_blasting, primary=True)
         self.send_button.grid(row=0, column=2, sticky="e")
 
+        # ---------- Campaign history ----------
+        history = self._panel(page, 15)
+        self.section_widgets["history"] = history
+        history.grid(row=5, column=0, sticky="ew", pady=(14, 0))
+        history.columnconfigure(0, weight=1)
+        history_top = tk.Frame(history, bg=self.PANEL)
+        history_top.grid(row=0, column=0, sticky="ew", pady=(0, 9))
+        history_top.columnconfigure(0, weight=1)
+        tk.Label(history_top, text="Campaign history", bg=self.PANEL,
+                 fg=self.TEXT, font=("Segoe UI", 12, "bold")).grid(
+                     row=0, column=0, sticky="w")
+        self.history_summary = tk.Label(
+            history_top, text="Previous campaign reports on this computer",
+            bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 8))
+        self.history_summary.grid(row=0, column=1, sticky="e", padx=(8, 10))
+        self._button(history_top, "↻ Refresh", self.refresh_campaign_history,
+                     compact=True).grid(row=0, column=2, sticky="e")
+        history_table = tk.Frame(history, bg=self.PANEL)
+        history_table.grid(row=1, column=0, sticky="ew")
+        history_table.columnconfigure(0, weight=1)
+        self.history_tree = ttk.Treeview(
+            history_table,
+            columns=("Date", "Total", "Success", "Partial", "Failed", "Skipped"),
+            show="headings", style="App.Treeview", height=6
+        )
+        for column, heading, width in (
+            ("Date", "CAMPAIGN DATE", 185), ("Total", "TOTAL", 70),
+            ("Success", "SUCCESS", 85), ("Partial", "PARTIAL", 85),
+            ("Failed", "FAILED", 85), ("Skipped", "SKIPPED", 85)
+        ):
+            self.history_tree.heading(column, text=heading)
+            self.history_tree.column(column, width=width, minwidth=60,
+                                     anchor="w" if column == "Date" else "center")
+        history_scroll = ttk.Scrollbar(
+            history_table, orient="vertical", command=self.history_tree.yview,
+            style="App.Vertical.TScrollbar"
+        )
+        self.history_tree.configure(yscrollcommand=history_scroll.set)
+        self.history_tree.grid(row=0, column=0, sticky="ew")
+        history_scroll.grid(row=0, column=1, sticky="ns")
+        history_actions = tk.Frame(history, bg=self.PANEL)
+        history_actions.grid(row=2, column=0, sticky="ew", pady=(9, 0))
+        self.history_path_label = tk.Label(
+            history_actions, text="Select a campaign to view its report",
+            bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 8), anchor="w"
+        )
+        self.history_path_label.pack(side="left", fill="x", expand=True)
+        self._button(history_actions, "Open report", self.open_selected_campaign_report,
+                     primary=True, compact=True).pack(side="right")
+
         self.log("Workspace ready · Import an opted-in audience to begin.")
+        self.refresh_campaign_history()
         self.root.after(350, lambda: self._focus_section("overview"))
 
     def _sidebar_button(self, parent, text, command, row, active=False):
@@ -571,6 +625,79 @@ class WhatsAppBlasterApp:
                           font=("Segoe UI", 14, "bold"))
         number.pack(anchor="w", pady=(2, 0))
         return number
+
+    def refresh_campaign_history(self):
+        """Load timestamped campaign CSV reports from the app and current folders."""
+        if not hasattr(self, "history_tree"):
+            return
+        self.history_tree.delete(*self.history_tree.get_children())
+        search_dirs = {os.path.dirname(os.path.abspath(__file__)), os.getcwd()}
+        report_paths = set()
+        for folder in search_dirs:
+            report_paths.update(glob.glob(os.path.join(folder, "blast_log_*.csv")))
+
+        records = []
+        for path in report_paths:
+            try:
+                report = pd.read_csv(path, dtype=str, keep_default_na=False)
+                if "Status" not in report.columns:
+                    continue
+                counts = report["Status"].value_counts()
+                total = len(report)
+                stamp = os.path.basename(path).replace("blast_log_", "").replace(".csv", "")
+                try:
+                    date_label = datetime.datetime.strptime(
+                        stamp, "%Y%m%d_%H%M%S"
+                    ).strftime("%d %b %Y · %I:%M:%S %p")
+                except ValueError:
+                    date_label = stamp
+                records.append({
+                    "path": os.path.abspath(path),
+                    "stamp": stamp,
+                    "date": date_label,
+                    "total": total,
+                    "success": int(counts.get("Success", 0)),
+                    "partial": int(counts.get("Partial", 0)),
+                    "failed": int(counts.get("Failed", 0)),
+                    "skipped": int(counts.get("Skipped", 0)),
+                })
+            except Exception as error:
+                self.log(f"Could not read report {os.path.basename(path)}: {error!r}", "warning")
+
+        records.sort(key=lambda item: item["stamp"], reverse=True)
+        self.campaign_history = records
+        for index, record in enumerate(records):
+            self.history_tree.insert(
+                "", "end", iid=str(index),
+                values=(record["date"], record["total"], record["success"],
+                        record["partial"], record["failed"], record["skipped"])
+            )
+        self.history_summary.config(
+            text=f"{len(records)} saved campaign report(s)"
+        )
+        self.history_path_label.config(
+            text="Select a campaign to view its report" if records
+            else "No campaign reports found yet"
+        )
+
+    def open_selected_campaign_report(self):
+        selected = self.history_tree.selection()
+        if not selected:
+            messagebox.showinfo("Select campaign", "Choose a campaign from the history first.")
+            return
+        try:
+            record = self.campaign_history[int(selected[0])]
+            path = record["path"]
+            if not os.path.isfile(path):
+                raise FileNotFoundError(path)
+            self.history_path_label.config(text=os.path.basename(path))
+            if hasattr(os, "startfile"):
+                os.startfile(path)
+            else:
+                import webbrowser
+                webbrowser.open("file://" + path.replace(os.sep, "/"))
+        except Exception as error:
+            messagebox.showerror("Could not open report", str(error))
 
     def clear_log(self):
         self.log_box.configure(state="normal")
@@ -1105,6 +1232,7 @@ class WhatsAppBlasterApp:
             if log_entries:
                 report_path = logs.save_log(log_entries)
                 self.log(f"Report saved: {report_path}", "success")
+                self.refresh_campaign_history()
         except Exception as error:
             self.log(f"Could not save report: {error!r}", "error")
 
