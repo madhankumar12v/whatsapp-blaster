@@ -88,7 +88,7 @@ def get_driver():
 
 
 def _click_attachment_menu(driver, wait, attachment_path):
-    """Open WhatsApp's attach menu without opening the native Windows file picker."""
+    """Open Attach and explicitly choose the image/video menu item."""
     attach_candidates = [
         (By.XPATH, "//button[@aria-label='Attach']"),
         (By.XPATH, "//div[@title='Attach']"),
@@ -100,14 +100,33 @@ def _click_attachment_menu(driver, wait, attachment_path):
         try:
             element = WebDriverWait(driver, 8).until(EC.element_to_be_clickable(locator))
             element.click()
-            return
+            break
         except Exception as error:
             last_error = error
-    raise RuntimeError(f"Could not open WhatsApp attachment menu: {last_error!r}")
+    else:
+        raise RuntimeError(f"Could not open WhatsApp attachment menu: {last_error!r}")
+
+    mime, _ = mimetypes.guess_type(attachment_path)
+    if not mime or not mime.lower().startswith("image/"):
+        raise ValueError("This attachment flow currently supports image files only.")
+
+    # Selecting this menu item is essential: it activates WhatsApp's media
+    # composer and its image/* input. Do not use the generic file input.
+    photo_item = WebDriverWait(driver, 12).until(
+        EC.element_to_be_clickable((
+            By.XPATH,
+            "//*[@role='menuitem' and "
+            "contains(translate(normalize-space(.), "
+            "'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), "
+            "'photos & videos')]"
+        ))
+    )
+    photo_item.click()
+    print("🖼️ Selected WhatsApp Photos & videos.")
 
 
 def _select_file_input(driver, wait, attachment_path):
-    """Find WhatsApp's hidden file input; never click Photos/Document (that opens a dialog)."""
+    """Find the image-specific hidden input after Photos & videos is selected."""
     mime, _ = mimetypes.guess_type(attachment_path)
     mime = (mime or "application/octet-stream").lower()
     expected_group = mime.split("/", 1)[0]
