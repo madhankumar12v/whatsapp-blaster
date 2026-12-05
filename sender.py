@@ -165,6 +165,12 @@ def send_attachment(driver, attachment_path):
     wait = WebDriverWait(driver, 25)
     _click_attachment_menu(driver, wait, absolute_path)
     file_input = _select_file_input(driver, wait, absolute_path)
+    baseline_media_count = driver.execute_script("""
+        const panel = document.querySelector('[data-testid="conversation-panel-messages"]');
+        return panel ? panel.querySelectorAll(
+            '[data-testid="image-thumb"], [data-testid="media-url-provider"]'
+        ).length : 0;
+    """)
     file_input.send_keys(absolute_path)
 
     # Wait for WhatsApp's media composer. WhatsApp Web changes its markup
@@ -243,13 +249,9 @@ def send_attachment(driver, attachment_path):
                     '[data-testid="conversation-panel-messages"]'
                 );
                 if (!panel) return false;
-                return [...panel.querySelectorAll(
-                    '[data-testid="image-thumb"], [data-testid="media-url-provider"], ' +
-                    'img, video'
-                )].some(el => {
-                    const r = el.getBoundingClientRect();
-                    return r.width > 40 && r.height > 40;
-                });
+                return panel.querySelectorAll(
+                    '[data-testid="image-thumb"], [data-testid="media-url-provider"]'
+                ).length > baseline_media_count;
             """)
         WebDriverWait(driver, 20).until(media_message_appeared)
         print("✅ WhatsApp shows image media in the chat history.")
