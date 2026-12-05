@@ -1228,7 +1228,10 @@ class WhatsAppBlasterApp:
             1 for result in self.last_statuses.values()
             if isinstance(result, dict)
             and result.get("text") == "Sent"
-            and result.get("attachment") == "Failed"
+            and (
+                any(item.get("status") == "Failed" for item in result.get("images", []))
+                if result.get("images") else result.get("attachment") == "Failed"
+            )
         )
         can_retry = bool(self.last_attachment_path and retry_count)
         self.retry_button.config(
@@ -1244,7 +1247,10 @@ class WhatsAppBlasterApp:
             1 for result in self.last_statuses.values()
             if isinstance(result, dict)
             and result.get("text") == "Sent"
-            and result.get("attachment") == "Failed"
+            and (
+                any(item.get("status") == "Failed" for item in result.get("images", []))
+                if result.get("images") else result.get("attachment") == "Failed"
+            )
         )
         if not retry_count:
             messagebox.showinfo("No failed images", "There are no failed images eligible for retry.")
