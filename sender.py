@@ -167,48 +167,81 @@ def send_attachment(driver, attachment_path):
     file_input = _select_file_input(driver, wait, absolute_path)
     file_input.send_keys(absolute_path)
 
-    # Upload directly through the hidden file input. This avoids the Windows
-    # Open dialog entirely. Wait for a media-preview-specific Send control;
-    # never fall back to the ordinary chat composer Send button.
+    # Wait for the media editor and locate its Send control. WhatsApp changes
+    # its DOM often, so prefer known preview containers and use a strict
+    # blob-image preview check as a fallback. Never click the normal composer.
     def visible_preview_send_control(current_driver):
-        preview_roots = current_driver.find_elements(
-            By.XPATH,
-            "//*[@role='dialog' or "
-            "contains(@data-testid,'media') or "
-            "contains(@data-testid,'preview') or "
-            "contains(@class,'media-viewer') or "
-            "contains(@class,'media-attachment')]"
-        )
-        for root in reversed(preview_roots):
-            try:
-                if not root.is_displayed():
-                    continue
-                candidates = root.find_elements(
-                    By.XPATH,
-                    ".//*[@data-testid='send' or @aria-label='Send' or @data-icon='send' "
-                    "or @role='button']["
-                    "(@data-testid='send' or @aria-label='Send' or @data-icon='send')]"
-                )
-                for candidate in reversed(candidates):
-                    try:
-                        if candidate.is_displayed() and candidate.is_enabled():
-                            return candidate
-                    except Exception:
-                        continue
-            except Exception:
-                continue
-        return False
+        return current_driver.execute_script("""
+            const visible = el => {
+                if (!el) return false;
+                const r = el.getBoundingClientRect();
+                const s = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 &&
+                       s.visibility !== 'hidden' && s.display !== 'none' &&
+                       s.opacity !== '0';
+            };
+            const toButton = el => el?.closest(
+                'button, [role="button"], [data-testid="send"]'
+            ) || el;
+            const sendNodes = [...document.querySelectorAll(
+                'button[aria-label="Send"], [role="button"][aria-label="Send"], ' +
+                '[data-testid="send"], [data-icon="send"]'
+            )].map(toButton);
+            const sends = [...new Set(sendNodes)].filter(
+                el => visible(el) && !el.disabled &&
+                      el.getAttribute('aria-disabled') !== 'true'
+            );
+            if (!sends.length) return null;
 
+            const mediaSelector = 'img, video, canvas';
+            const previewRoots = [...document.querySelectorAll(
+                '[role="dialog"], [data-testid*="media"], ' +
+                '[data-testid*="preview"], [data-testid*="media-editor"], ' +
+                '[class*="media-editor"], [class*="media-attachment"]'
+            )].filter(visible);
+
+            // First choice: a known media-preview container that contains
+            // both the uploaded media and its own Send button.
+            for (const root of previewRoots.reverse()) {
+                const media = [...root.querySelectorAll(mediaSelector)].some(el => {
+                    if (!visible(el)) return false;
+                    const r = el.getBoundingClientRect();
+                    return r.width > 100 && r.height > 100;
+                });
+                if (!media) continue;
+                const scoped = sends.find(btn => root.contains(btn));
+                if (scoped) return scoped;
+            }
+
+            // Fallback: Selenium uploads files as blob URLs. Only use a Send
+            // control when a large, visible blob image/video preview exists.
+            const uploadedPreview = [...document.querySelectorAll(
+                'img[src^="blob:"], video[src^="blob:"], source[src^="blob:"]'
+            )].some(el => {
+                if (!visible(el)) return false;
+                const r = el.getBoundingClientRect();
+                return r.width > 120 && r.height > 120;
+            });
+            if (!uploadedPreview) return null;
+
+            // In the media composer the Send control is at the lower-right.
+            const lowerRight = sends.filter(btn => {
+                const r = btn.getBoundingClientRect();
+                return r.right > window.innerWidth * 0.60 &&
+                       r.bottom > window.innerHeight * 0.50;
+            });
+            return lowerRight.length ? lowerRight[lowerRight.length - 1] : null;
+        """)
+    
     try:
-        print("⏳ Waiting for WhatsApp attachment preview...")
-        send_control = WebDriverWait(driver, 35).until(visible_preview_send_control)
+        print("⏳ Waiting for WhatsApp image preview and its Send button...")
+        send_control = WebDriverWait(driver, 45).until(visible_preview_send_control)
         send_control.click()
-        print("✅ WhatsApp attachment preview Send control clicked.")
+        print("✅ Clicked the Send button belonging to the image preview.")
+        # Give WhatsApp time to submit the media message.
+        time.sleep(3)
         return
     except Exception as error:
-        # WhatsApp frequently changes the preview container markup. Collect
-        # visible button metadata for diagnosis, but never click an unscoped
-        # Send control: that could send the text composer or the wrong content.
         try:
             diagnostics = driver.execute_script("""
                 const visible = el => {
@@ -217,46 +250,30 @@ def send_attachment(driver, attachment_path):
                     return r.width > 0 && r.height > 0 &&
                            s.visibility !== 'hidden' && s.display !== 'none';
                 };
-                const nodes = [...document.querySelectorAll(
+                return [...document.querySelectorAll(
                     'button, [role="button"], [aria-label], [data-testid], [data-icon]'
-                )].filter(visible);
-                return nodes.slice(-100).map(el => ({
+                )].filter(visible).slice(-100).map(el => ({
                     tag: el.tagName,
-                    role: el.getAttribute('role'),
                     aria: el.getAttribute('aria-label'),
                     title: el.getAttribute('title'),
                     testid: el.getAttribute('data-testid'),
                     icon: el.getAttribute('data-icon'),
-                    text: (el.innerText || el.textContent || '').trim().slice(0, 70),
-                    cls: (typeof el.className === 'string' ? el.className : '').slice(0, 120),
-                    html: el.outerHTML.slice(0, 300)
+                    text: (el.innerText || el.textContent || '').trim().slice(0, 60),
+                    html: el.outerHTML.slice(0, 250)
                 }));
             """)
-            print("🔍 WhatsApp visible-control diagnostics (last 100 elements):")
+            print("🔍 WhatsApp preview diagnostics:")
             for item in diagnostics:
                 if (item.get("aria") or item.get("title") or item.get("testid")
                         or item.get("icon") or "send" in item.get("text", "").lower()):
                     print("   ", item)
-            print("🔍 File input diagnostics:")
-            for item in driver.find_elements(By.CSS_SELECTOR, "input[type='file']"):
-                try:
-                    print("   ", {
-                        "accept": item.get_attribute("accept"),
-                        "multiple": item.get_attribute("multiple"),
-                        "displayed": item.is_displayed(),
-                        "enabled": item.is_enabled(),
-                    })
-                except Exception:
-                    pass
         except Exception as diagnostic_error:
-            print(f"⚠️ Could not collect WhatsApp diagnostics: {diagnostic_error!r}")
+            print(f"⚠️ Could not collect preview diagnostics: {diagnostic_error!r}")
         raise RuntimeError(
-            "WhatsApp received the file input, but its preview Send control "
-            "could not be identified. Diagnostic controls were printed above; "
-            "no generic chat Send control was clicked. "
+            "Image preview was not confirmed with a safe preview Send button. "
+            "The script did not click the normal chat Send button. "
             f"Original error: {error!r}"
         ) from error
-
 
 def send_message(driver, phone_number, message, attachment_path=None):
     """Send text and optional attachment; return separate delivery statuses."""
